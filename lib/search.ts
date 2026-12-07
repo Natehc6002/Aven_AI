@@ -88,14 +88,58 @@ async function fetchLiveWeather(
   query: string,
   signal: AbortSignal,
 ): Promise<SearchResult | null> {
-  const match =
+  const afterMatch =
     /(?:weather|temperature|forecast)(?:\s+in|\s+for|\s+at|\s+of)?\s+([a-zA-Z\s,.-]{2,40})/i.exec(
       query,
     );
-  const city = match?.[1]?.replace(/[?!.]+$/, "").trim();
-  if (!city) return null;
+  const beforeMatch =
+    /([a-zA-Z\s,.-]{2,35})\s+(?:weather|temperature|forecast)\b/i.exec(query);
+
+  const rawCity = (afterMatch?.[1] || beforeMatch?.[1] || "")
+    .replace(/\b(today|now|right now|currently|tonight|tomorrow|please|whats|what's|what is|the|is)\b/gi, " ")
+    .replace(/[?!.,]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const city = rawCity || "Bengaluru";
 
   try {
+    // Primary: wttr.in single-hop live weather JSON
+    const wttrRes = await fetch(
+      `https://wttr.in/${encodeURIComponent(city)}?format=j1`,
+      { headers: { "User-Agent": "curl/8.0" }, signal },
+    );
+    if (wttrRes.ok) {
+      const w = (await wttrRes.json()) as {
+        current_condition?: Array<{
+          temp_C?: string;
+          FeelsLikeC?: string;
+          humidity?: string;
+          windspeedKmph?: string;
+          weatherDesc?: Array<{ value?: string }>;
+          localObsDateTime?: string;
+        }>;
+        nearest_area?: Array<{
+          areaName?: Array<{ value?: string }>;
+          country?: Array<{ value?: string }>;
+        }>;
+      };
+      const cur = w.current_condition?.[0];
+      const area = w.nearest_area?.[0];
+      if (cur?.temp_C) {
+        const placeName = area?.areaName?.[0]?.value || city;
+        const country = area?.country?.[0]?.value;
+        const desc = cur.weatherDesc?.[0]?.value || "Clear";
+        return {
+          title: `Live Weather in ${placeName}${country ? `, ${country}` : ""}`,
+          url: `https://wttr.in/${encodeURIComponent(city)}`,
+          snippet: `Observed ${cur.localObsDateTime || "now"}: ${desc}, Temperature ${cur.temp_C}°C (feels like ${cur.FeelsLikeC || cur.temp_C}°C), Humidity ${cur.humidity || "?"}%, Wind ${cur.windspeedKmph || "?"} km/h.`,
+          source: "wttr.in Live Weather",
+        };
+      }
+    }
+
+    // Fallback: Open-Meteo
     let loc = geoCache.get(city.toLowerCase());
     if (!loc) {
       const geoRes = await fetch(
@@ -408,9 +452,10 @@ export async function performWebResearch(
     const isWeather = /\b(weather|temperature|forecast)\b/i.test(cleanQuery);
     if (isWeather) {
       const weatherRes = await fetchLiveWeather(cleanQuery, controller.signal);
-      if (weatherRes) {
-        return { results: [weatherRes], provider: "Open-Meteo Live Weather" };
-      }
+      return {
+        results: weatherRes ? [weatherRes] : [],
+        provider: weatherRes ? "wttr.in Live Weather" : "none",
+      };
     }
 
     const isCrypto = /\b(bitcoin|btc|ethereum|eth|solana|sol|dogecoin|crypto)\b/i.test(
