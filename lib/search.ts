@@ -5,23 +5,259 @@ export interface SearchResult {
   source: string;
 }
 
+function decodeHtmlEntities(str: string): string {
+  return str
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&nbsp;/g, " ");
+}
+
+function stripHtml(html: string): string {
+  return decodeHtmlEntities(
+    html
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim(),
+  );
+}
+
+async function fetchDirectUrl(
+  url: string,
+  signal: AbortSignal,
+): Promise<SearchResult | null> {
+  try {
+    const res = await fetch(url, {
+      headers: { "User-Agent": "AVEN-AI/1.0 (article-reader)" },
+      signal,
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+    const title = titleMatch ? stripHtml(titleMatch[1]).slice(0, 120) : url;
+    const text = stripHtml(html).slice(0, 2500);
+    if (!text) return null;
+    return {
+      title,
+      url,
+      snippet: text,
+      source: "Web Page",
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchLiveWeather(
+  query: string,
+  signal: AbortSignal,
+): Promise<SearchResult | null> {
+  const match =
+    /(?:weather|temperature|forecast)(?:\s+in|\s+for|\s+at|\s+of)?\s+([a-zA-Z\s,.-]{2,40})/i.exec(
+      query,
+    );
+  const city = match?.[1]?.replace(/[?!.]+$/, "").trim();
+  if (!city) return null;
+
+  try {
+    const geoRes = await fetch(
+      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+        city,
+      )}&count=1&language=en&format=json`,
+      { signal },
+    );
+    if (!geoRes.ok) return null;
+    const geo = (await geoRes.json()) as {
+      results?: Array<{
+        name: string;
+        country?: string;
+        latitude: number;
+        longitude: number;
+      }>;
+    };
+    const loc = geo.results?.[0];
+    if (!loc) return null;
+
+    const wRes = await fetch(
+      `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code&timezone=auto`,
+      { signal },
+    );
+    if (!wRes.ok) return null;
+    const w = (await wRes.json()) as {
+      current?: {
+        time: string;
+        temperature_2m: number;
+        relative_humidity_2m: number;
+        apparent_temperature: number;
+        wind_speed_10m: number;
+      };
+    };
+    if (!w.current) return null;
+    return {
+      title: `Live Weather in ${loc.name}${loc.country ? `, ${loc.country}` : ""}`,
+      url: "https://open-meteo.com/",
+      snippet: `Observed at ${w.current.time}: Temperature ${w.current.temperature_2m}°C (feels like ${w.current.apparent_temperature}°C), Humidity ${w.current.relative_humidity_2m}%, Wind ${w.current.wind_speed_10m} km/h.`,
+      source: "Open-Meteo Live Weather",
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchGoogleNews(
+  query: string,
+  maxResults: number,
+  signal: AbortSignal,
+): Promise<SearchResult[]> {
+  try {
+    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(
+      query,
+    )}&hl=en-US&gl=US&ceid=US:en`;
+    const res = await fetch(url, {
+      headers: { "User-Agent": "AVEN-AI/1.0" },
+      signal,
+    });
+    if (!res.ok) return [];
+    const xml = await res.text();
+    const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(
+      0,
+      maxResults,
+    );
+
+    return items
+      .map((m) => {
+        const block = m[1];
+        const title = decodeHtmlEntities(
+          (/<title>([\s\S]*?)<\/title>/.exec(block)?.[1] || "").replace(
+            /<!\[CDATA\[|\]\]>/g,
+            "",
+          ),
+        ).trim();
+        const link = (/<link>([\s\S]*?)<\/link>/.exec(block)?.[1] || "").trim();
+        const pubDate = (
+          /<pubDate>([\s\S]*?)<\/pubDate>/.exec(block)?.[1] || ""
+        ).trim();
+        const sourceName = decodeHtmlEntities(
+          /<source[^>]*>([\s\S]*?)<\/source>/.exec(block)?.[1] || "Google News",
+        ).trim();
+        return {
+          title,
+          url: link,
+          snippet: pubDate ? `Published ${pubDate} (${sourceName})` : sourceName,
+          source: sourceName,
+        };
+      })
+      .filter((r) => r.title && r.url);
+  } catch {
+    return [];
+  }
+}
+
+async function fetchWikipediaExtracts(
+  query: string,
+  maxResults: number,
+  signal: AbortSignal,
+): Promise<SearchResult[]> {
+  try {
+    const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+      query,
+    )}&format=json&srlimit=${maxResults}`;
+    const sRes = await fetch(searchUrl, {
+      headers: { "User-Agent": "AVEN-AI/1.0" },
+      signal,
+    });
+    if (!sRes.ok) return [];
+    const sJson = (await sRes.json()) as {
+      query?: { search?: Array<{ pageid: number; title: string; snippet: string }> };
+    };
+    const hits = sJson.query?.search || [];
+    if (hits.length === 0) return [];
+
+    const pageIds = hits.map((h) => h.pageid).join("|");
+    const extUrl = `https://en.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=true&explaintext=true&pageids=${pageIds}&format=json`;
+    const eRes = await fetch(extUrl, {
+      headers: { "User-Agent": "AVEN-AI/1.0" },
+      signal,
+    });
+    const eJson = eRes.ok
+      ? ((await eRes.json()) as {
+          query?: { pages?: Record<string, { extract?: string }> };
+        })
+      : null;
+
+    return hits.map((h) => {
+      const extract = eJson?.query?.pages?.[String(h.pageid)]?.extract;
+      return {
+        title: h.title,
+        url: `https://en.wikipedia.org/wiki/${encodeURIComponent(h.title.replace(/ /g, "_"))}`,
+        snippet: (extract || stripHtml(h.snippet)).slice(0, 600),
+        source: "Wikipedia",
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function fetchHackerNews(
+  query: string,
+  maxResults: number,
+  signal: AbortSignal,
+): Promise<SearchResult[]> {
+  try {
+    const res = await fetch(
+      `https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(
+        query,
+      )}&tags=story&hitsPerPage=${maxResults}`,
+      { signal },
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      hits?: Array<{ title?: string; url?: string; objectID?: string; created_at?: string }>;
+    };
+    return (data.hits || [])
+      .filter((h) => h.title)
+      .map((h) => ({
+        title: h.title!,
+        url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`,
+        snippet: `Tech article (${h.created_at?.slice(0, 10) || "recent"})`,
+        source: "Hacker News",
+      }));
+  } catch {
+    return [];
+  }
+}
+
 /**
- * Perform lightweight web research when a query requires current or external factual verification.
- * Uses WEB_SEARCH_API_KEY (Tavily or Serper) if configured, or Wikipedia OpenSearch as a free zero-key fallback.
+ * Perform live internet research across web search APIs, direct URLs,
+ * Open-Meteo live weather, Google News RSS, Wikipedia extracts, and Hacker News.
  */
 export async function performWebResearch(
   query: string,
   maxResults = 4,
 ): Promise<{ results: SearchResult[]; provider: string }> {
-  const cleanQuery = query.trim().slice(0, 220);
+  const cleanQuery = query.trim().slice(0, 260);
   if (!cleanQuery) return { results: [], provider: "none" };
 
   const apiKey = process.env.WEB_SEARCH_API_KEY?.trim();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
+  const timer = setTimeout(() => controller.abort(), 4500);
 
   try {
-    // 1. Tavily API (if tvly-* key configured)
+    // 0. Direct URL extraction if user provided a link
+    const urlMatch = /https?:\/\/[^\s)>\]]+/i.exec(cleanQuery);
+    if (urlMatch) {
+      const page = await fetchDirectUrl(urlMatch[0], controller.signal);
+      if (page) {
+        return { results: [page], provider: "Direct URL" };
+      }
+    }
+
+    // 1. Tavily / Serper if configured
     if (apiKey && apiKey.startsWith("tvly-")) {
       const res = await fetch("https://api.tavily.com/search", {
         method: "POST",
@@ -44,21 +280,15 @@ export async function performWebResearch(
           .map((r) => ({
             title: r.title!,
             url: r.url!,
-            snippet: r.content!.slice(0, 400),
+            snippet: r.content!.slice(0, 500),
             source: "Tavily Web Search",
           }));
-        return { results, provider: "Tavily" };
+        if (results.length > 0) return { results, provider: "Tavily" };
       }
-    }
-
-    // 2. Serper.dev Google Search API (if another WEB_SEARCH_API_KEY is configured)
-    if (apiKey && !apiKey.startsWith("tvly-")) {
+    } else if (apiKey) {
       const res = await fetch("https://google.serper.dev/search", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-API-KEY": apiKey,
-        },
+        headers: { "Content-Type": "application/json", "X-API-KEY": apiKey },
         signal: controller.signal,
         body: JSON.stringify({ q: cleanQuery, num: maxResults }),
       });
@@ -72,47 +302,35 @@ export async function performWebResearch(
           .map((r) => ({
             title: r.title!,
             url: r.link!,
-            snippet: r.snippet!.slice(0, 400),
+            snippet: r.snippet!.slice(0, 500),
             source: "Web Search",
           }));
-        return { results, provider: "Serper" };
+        if (results.length > 0) return { results, provider: "Serper" };
       }
     }
 
-    // 3. Free zero-key fallback: Wikipedia OpenSearch + Summary
-    const wikiUrl = `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(
-      cleanQuery,
-    )}&limit=${maxResults}&namespace=0&format=json`;
-    const wikiRes = await fetch(wikiUrl, {
-      headers: { "User-Agent": "AVEN-AI/1.0 (factual-verification)" },
-      signal: controller.signal,
-    });
-    if (wikiRes.ok) {
-      const json = (await wikiRes.json()) as [
-        string,
-        string[],
-        string[],
-        string[],
-      ];
-      const titles = json[1] || [];
-      const descs = json[2] || [];
-      const urls = json[3] || [];
+    // 2. Zero-key live internet sources in parallel
+    const isWeather = /\b(weather|temperature|forecast)\b/i.test(cleanQuery);
+    const isTech =
+      /\b(ai|llm|next\.?js|react|python|javascript|typescript|software|github|open source|tech|release|version)\b/i.test(
+        cleanQuery,
+      );
 
-      const results: SearchResult[] = [];
-      for (let i = 0; i < Math.min(titles.length, maxResults); i++) {
-        if (titles[i] && urls[i]) {
-          results.push({
-            title: titles[i],
-            url: urls[i],
-            snippet: descs[i] || `Wikipedia article: ${titles[i]}`,
-            source: "Wikipedia",
-          });
-        }
-      }
-      return { results, provider: "Wikipedia" };
-    }
+    const [weatherRes, newsRes, wikiRes, hnRes] = await Promise.all([
+      isWeather ? fetchLiveWeather(cleanQuery, controller.signal) : Promise.resolve(null),
+      fetchGoogleNews(cleanQuery, 3, controller.signal),
+      fetchWikipediaExtracts(cleanQuery, 2, controller.signal),
+      isTech ? fetchHackerNews(cleanQuery, 2, controller.signal) : Promise.resolve([]),
+    ]);
 
-    return { results: [], provider: "none" };
+    const combined: SearchResult[] = [];
+    if (weatherRes) combined.push(weatherRes);
+    combined.push(...newsRes, ...hnRes, ...wikiRes);
+
+    return {
+      results: combined.slice(0, maxResults + 2),
+      provider: combined.length > 0 ? "Live Web (News/Wiki/Weather)" : "none",
+    };
   } catch {
     return { results: [], provider: "none" };
   } finally {
@@ -122,10 +340,12 @@ export async function performWebResearch(
 
 export function formatSearchContext(results: SearchResult[]): string {
   if (results.length === 0) return "";
-  return results
+  const nowStr = new Date().toUTCString();
+  const formatted = results
     .map(
       (r, idx) =>
-        `[${idx + 1}] ${r.title} (${r.source})\nURL: ${r.url}\nSummary: ${r.snippet}`,
+        `[${idx + 1}] ${r.title} (${r.source})\nURL: ${r.url}\nDetails: ${r.snippet}`,
     )
     .join("\n\n");
+  return `Current Date/Time: ${nowStr}\n\n${formatted}`;
 }

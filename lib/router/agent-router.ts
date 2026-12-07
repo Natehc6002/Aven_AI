@@ -78,7 +78,8 @@ export function analyzeQuestion(options: {
     /^(what is|what are|define|meaning of|explain what)\b/i.test(lower);
 
   const needsWebResearch =
-    /\b(latest|current|today|2025|2026|recent|news|price of|who is the current|released|version of|stock|weather)\b/i.test(
+    /https?:\/\/[^\s]+/i.test(q) ||
+    /\b(latest|current|today|now|recent|news|headline|price|stock|bitcoin|btc|eth|weather|temperature|forecast|who is|who won|winner|match|score|election|prime minister|president|ceo of|released|version of|search|look up|find online|article|articles|internet|real[- ]?time|2025|2026|yesterday|this week|this month|this year)\b/i.test(
       lower,
     );
 

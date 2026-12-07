@@ -298,13 +298,12 @@ export function ChatInterface() {
       }
     },
     onFinalUtterance: (utterance) => {
-      if (!voiceModalOpen || voiceMuted) return;
-      // Voice interruption: stop AI speech if user starts speaking
-      if (voiceOutput.speakingMessageId) {
-        voiceOutput.stop();
-      }
+      if (!voiceModalOpen || voiceMuted || isLoading) return;
+      // Voice interruption: immediately cancel AI speech & discard buffered recognition
+      voiceOutput.stop();
+      voiceInput.abortRecording();
+      setVoiceLastAiText("");
       setVoiceLastUserText(utterance);
-      voiceInput.stopRecording();
       sendMessageRef.current(utterance);
     },
   });
@@ -618,6 +617,9 @@ export function ChatInterface() {
     setStreamingContent("");
     setStreamingMeta(null);
     setErrorBanner(null);
+    if (voiceModalOpen) {
+      setVoiceLastAiText("");
+    }
 
     const assistantId = generateId();
 

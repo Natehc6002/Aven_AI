@@ -23,6 +23,7 @@ interface SpeechRecognitionLike {
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
+  abort?: () => void;
 }
 
 export function useVoiceInput(options: {
@@ -35,6 +36,7 @@ export function useVoiceInput(options: {
   const [interimText, setInterimText] = useState("");
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const sessionTokenRef = useRef(0);
   const onTranscriptRef = useRef(onTranscript);
   onTranscriptRef.current = onTranscript;
   const onFinalUtteranceRef = useRef(onFinalUtterance);
@@ -50,11 +52,28 @@ export function useVoiceInput(options: {
   }, []);
 
   const stopRecording = useCallback(() => {
+    sessionTokenRef.current += 1;
     try {
       recognitionRef.current?.stop();
     } catch {
       // Ignore stop errors
     }
+    setInterimText("");
+    setIsRecording(false);
+  }, []);
+
+  const abortRecording = useCallback(() => {
+    sessionTokenRef.current += 1;
+    try {
+      if (recognitionRef.current?.abort) {
+        recognitionRef.current.abort();
+      } else {
+        recognitionRef.current?.stop();
+      }
+    } catch {
+      // Ignore abort errors
+    }
+    setInterimText("");
     setIsRecording(false);
   }, []);
 
@@ -74,12 +93,14 @@ export function useVoiceInput(options: {
     }
 
     try {
+      const token = ++sessionTokenRef.current;
       const rec = new SpeechRec();
       rec.continuous = true;
       rec.interimResults = true;
       rec.lang = navigator.language || "en-US";
 
       rec.onresult = (event) => {
+        if (sessionTokenRef.current !== token) return;
         let finalChunk = "";
         let interimChunk = "";
         for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -99,6 +120,7 @@ export function useVoiceInput(options: {
       };
 
       rec.onerror = (event) => {
+        if (sessionTokenRef.current !== token) return;
         if (event.error === "not-allowed" || event.error === "service-not-allowed") {
           setVoiceError(
             "Microphone permission denied. Please allow microphone access in your browser.",
@@ -108,10 +130,13 @@ export function useVoiceInput(options: {
         } else if (event.error !== "aborted") {
           setVoiceError(`Voice input error: ${event.error}`);
         }
+        setInterimText("");
         setIsRecording(false);
       };
 
       rec.onend = () => {
+        if (sessionTokenRef.current !== token) return;
+        setInterimText("");
         setIsRecording(false);
       };
 
@@ -137,6 +162,7 @@ export function useVoiceInput(options: {
     clearVoiceError: () => setVoiceError(null),
     startRecording,
     stopRecording,
+    abortRecording,
     toggleRecording,
   };
 }
