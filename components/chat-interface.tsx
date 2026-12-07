@@ -1,12 +1,17 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Send,
+  Square,
   Loader2,
   Sparkles,
-  RefreshCw,
-  PanelLeftClose,
   PanelLeft,
   Copy,
   Check,
@@ -14,267 +19,175 @@ import {
   Pencil,
   RotateCcw,
   X,
-  ChevronDown,
   Settings,
+  Paperclip,
+  Mic,
+  MicOff,
+  Volume2,
+  Pause,
+  Play,
+  ThumbsUp,
+  ThumbsDown,
+  FileText,
+  AlertTriangle,
+  ShieldCheck,
+  Info,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { ChatSidebar, type ChatSession } from "@/components/chat-sidebar";
-import { CodeBlock } from "@/components/mermaid";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { Button } from "@/components/ui/button";
+import { AvenLogo } from "@/components/aven-logo";
+import { ChatSidebar } from "@/components/chat-sidebar";
+import { ModelSelector } from "@/components/model-selector";
+import { SettingsModal } from "@/components/settings-modal";
+import { CodeBlock } from "@/components/mermaid";
+import {
+  type AvenPreferences,
+  type ChatMessage,
+  type ChatSession,
+  type MessageAttachmentSummary,
+  clearAllChatData,
+  DEFAULT_PREFERENCES,
+  deleteSessionMessages,
+  extractTitleFromMessages,
+  generateId,
+  getActiveSessionId,
+  loadMessages,
+  loadPreferences,
+  loadSessions,
+  saveMessages,
+  savePreferences,
+  saveSessions,
+  setActiveSessionId,
+} from "@/lib/chat-storage";
+import type {
+  ImageAttachmentInput,
+  ModelInfo,
+  ProviderRuntimeStatus,
+} from "@/lib/providers/types";
+import type { ProviderLatencyStat } from "@/lib/providers/manager";
+import type { DocumentSummary } from "@/lib/rag";
+import { useVoiceInput, useVoiceOutput } from "@/lib/use-voice";
 
-/**
- * Available Google Gemini AI models (verified supported)
- */
-const AI_MODELS = [
+const SUGGESTED_PROMPTS = [
   {
-    id: "gemini-3.5-flash",
-    name: "Gemini 3.5 Flash",
-    provider: "Google",
+    title: "Explore Knowledge Base",
+    prompt: "Give me an overview of the topics in your knowledge base.",
   },
   {
-    id: "gemini-3.5-flash-lite",
-    name: "Gemini 3.5 Flash Lite",
-    provider: "Google",
+    title: "Write & Explain Code",
+    prompt:
+      "Write a clean TypeScript utility for debouncing async search requests and explain how it works.",
   },
   {
-    id: "gemini-4-hydrogen",
-    name: "Gemini 4 Hydrogen",
-    provider: "Google",
+    title: "Create a Diagram",
+    prompt:
+      "Draw a Mermaid architecture diagram showing an API gateway, cache, and database.",
   },
   {
-    id: "gemini-3.8-flash",
-    name: "Gemini 3.8 Flash",
-    provider: "Google",
-  },
-];
-
-const DEFAULT_MODEL = AI_MODELS[0].id;
-const MODEL_KEY = "knowledge-ai-model";
-const TEMPERATURE_KEY = "knowledge-ai-temperature";
-const SYSTEM_PROMPT_KEY = "knowledge-ai-system-prompt";
-const DEFAULT_TEMPERATURE = 0.7;
-const DEFAULT_SYSTEM_PROMPT = "";
-
-/**
- * Message interface for chat history
- */
-interface Message {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  timestamp: string;
-}
-
-/**
- * LocalStorage keys for persisting chat data
- */
-const SESSIONS_KEY = "knowledge-ai-sessions";
-const MESSAGES_KEY_PREFIX = "knowledge-ai-messages-";
-const ACTIVE_SESSION_KEY = "knowledge-ai-active-session";
-
-/**
- * Quick question suggestions for users
- */
-const quickQuestions = [
-  { label: "Overview", question: "Give me an overview of your knowledge" },
-  { label: "Capabilities", question: "What can you help me with?" },
-  {
-    label: "Details",
-    question: "Tell me more details about your expertise",
+    title: "Summarize & Analyze",
+    prompt: "What can you help me analyze from PDFs, spreadsheets, or images?",
   },
 ];
 
-/**
- * Generate unique ID for messages and sessions
- */
-function generateId(): string {
-  return `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-}
+const ACCEPTED_IMAGE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/webp",
+]);
 
-/**
- * Create welcome message
- */
-function createWelcomeMessage(): Message {
-  return {
-    id: generateId(),
-    role: "assistant",
-    content:
-      "👋 Hello! I'm your Knowledge AI assistant. I can answer questions based on my specialized knowledge base. How can I help you today?",
-    timestamp: new Date().toISOString(),
-  };
-}
+const ACCEPTED_DOC_EXTS = [".pdf", ".txt", ".md", ".docx", ".csv", ".xlsx", ".xls"];
 
-/**
- * Load sessions from localStorage
- */
-function loadSessions(): ChatSession[] {
-  if (typeof window === "undefined") return [];
+function formatTime(iso: string): string {
   try {
-    const stored = localStorage.getItem(SESSIONS_KEY);
-    if (stored) {
-      const parsed = JSON.parse(stored);
-      if (Array.isArray(parsed)) {
-        // Ensure all sessions have valid structure
-        return parsed.map((s) => ({
-          id: s.id || generateId(),
-          title: s.title && s.title.trim() ? s.title : "New Chat",
-          createdAt: s.createdAt || new Date().toISOString(),
-          updatedAt: s.updatedAt || new Date().toISOString(),
-        }));
-      }
-    }
-  } catch (e) {
-    console.error("Error loading sessions:", e);
-    // Clear corrupted data
-    localStorage.removeItem(SESSIONS_KEY);
-  }
-  return [];
-}
-
-/**
- * Save sessions to localStorage
- */
-function saveSessions(sessions: ChatSession[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
-  } catch (e) {
-    console.error("Error saving sessions:", e);
+    return new Date(iso).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return "";
   }
 }
 
-/**
- * Load messages for a session
- */
-function loadMessages(sessionId: string): Message[] {
-  if (typeof window === "undefined") return [createWelcomeMessage()];
-  try {
-    const stored = localStorage.getItem(MESSAGES_KEY_PREFIX + sessionId);
-    if (stored) {
-      const parsed = JSON.parse(stored);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    }
-  } catch (e) {
-    console.error("Error loading messages:", e);
-  }
-  return [createWelcomeMessage()];
-}
-
-/**
- * Save messages for a session
- */
-function saveMessages(sessionId: string, messages: Message[]): void {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.setItem(
-      MESSAGES_KEY_PREFIX + sessionId,
-      JSON.stringify(messages),
-    );
-  } catch (e) {
-    console.error("Error saving messages:", e);
-  }
-}
-
-/**
- * Delete messages for a session
- */
-function deleteMessages(sessionId: string): void {
-  if (typeof window === "undefined") return;
-  try {
-    localStorage.removeItem(MESSAGES_KEY_PREFIX + sessionId);
-  } catch (e) {
-    console.error("Error deleting messages:", e);
-  }
-}
-
-/**
- * Get/Set active session ID
- */
-function getActiveSessionId(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem(ACTIVE_SESSION_KEY);
-}
-
-function setActiveSessionId(id: string | null): void {
-  if (typeof window === "undefined") return;
-  if (id) localStorage.setItem(ACTIVE_SESSION_KEY, id);
-  else localStorage.removeItem(ACTIVE_SESSION_KEY);
-}
-
-/**
- * Extract title from messages
- */
-function extractTitle(messages: Message[]): string {
-  const firstUserMsg = messages.find((m) => m.role === "user");
-  if (firstUserMsg) {
-    const text = firstUserMsg.content.trim();
-    return text.length > 40 ? text.substring(0, 40) + "..." : text;
-  }
-  return "New Chat";
-}
-
-/**
- * ChatInterface Component
- *
- * Main chat interface with:
- * - Multiple chat sessions support
- * - Message history display with markdown rendering
- * - Persistent chat history in localStorage
- * - Input field for user messages
- * - Quick question buttons
- * - Loading states and animations
- */
 export function ChatInterface() {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSession] = useState<string | null>(null);
-  const [messages, setMessages] = useState<Message[]>([createWelcomeMessage()]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isImproving, setIsImproving] = useState(false);
-  const [showQuickQuestions, setShowQuickQuestions] = useState(true);
-  const [selectedModel, setSelectedModel] = useState(DEFAULT_MODEL);
-  const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
-  const [temperature, setTemperature] = useState(DEFAULT_TEMPERATURE);
-  const [systemPrompt, setSystemPrompt] = useState(DEFAULT_SYSTEM_PROMPT);
+  const [streamingContent, setStreamingContent] = useState("");
+  const [streamingMeta, setStreamingMeta] = useState<{
+    modelName?: string;
+    providerName?: string;
+    fallbackUsed?: boolean;
+    fallbackFrom?: string;
+    fallbackReason?: string;
+  } | null>(null);
+
+  const [preferences, setPreferences] =
+    useState<AvenPreferences>(DEFAULT_PREFERENCES);
+  const [models, setModels] = useState<ModelInfo[]>([]);
+  const [providers, setProviders] = useState<ProviderRuntimeStatus[]>([]);
+  const [freeMode, setFreeMode] = useState(true);
+  const [latencyStats, setLatencyStats] = useState<ProviderLatencyStat[]>([]);
+
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isHydrated, setIsHydrated] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [streamingContent, setStreamingContent] = useState<string>("");
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
-  const [editingContent, setEditingContent] = useState<string>("");
+  const [editingContent, setEditingContent] = useState("");
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+
+  // Attachments
+  const [pendingImages, setPendingImages] = useState<ImageAttachmentInput[]>([]);
+  const [sessionDocs, setSessionDocs] = useState<DocumentSummary[]>([]);
+  const [isUploadingDoc, setIsUploadingDoc] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const editInputRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
-  // Load sessions on mount
+  const refreshRegistry = useCallback(async () => {
+    try {
+      const res = await fetch("/api/models");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.models)) setModels(data.models);
+      if (Array.isArray(data.providers)) setProviders(data.providers);
+      if (typeof data.freeMode === "boolean") setFreeMode(data.freeMode);
+      if (Array.isArray(data.latencyStats)) setLatencyStats(data.latencyStats);
+    } catch (err) {
+      console.error("Failed to fetch model registry:", err);
+    }
+  }, []);
+
+  const loadDocsForSession = useCallback(async (sessionId: string) => {
+    try {
+      const res = await fetch(
+        `/api/documents?sessionId=${encodeURIComponent(sessionId)}`,
+      );
+      if (!res.ok) return;
+      const data = await res.json();
+      setSessionDocs(Array.isArray(data.documents) ? data.documents : []);
+    } catch {
+      setSessionDocs([]);
+    }
+  }, []);
+
+  // Initial mount
   useEffect(() => {
+    const prefs = loadPreferences();
+    setPreferences(prefs);
+
     const loadedSessions = loadSessions();
-    const savedActiveId = getActiveSessionId();
-
-    // Load saved model preference
-    const savedModel = localStorage.getItem(MODEL_KEY);
-    if (savedModel && AI_MODELS.some((m) => m.id === savedModel)) {
-      setSelectedModel(savedModel);
-    }
-
-    // Load saved temperature
-    const savedTemp = localStorage.getItem(TEMPERATURE_KEY);
-    if (savedTemp) {
-      const temp = parseFloat(savedTemp);
-      if (!isNaN(temp) && temp >= 0 && temp <= 2) {
-        setTemperature(temp);
-      }
-    }
-
-    // Load saved system prompt
-    const savedPrompt = localStorage.getItem(SYSTEM_PROMPT_KEY);
-    if (savedPrompt) {
-      setSystemPrompt(savedPrompt);
-    }
+    const savedActive = getActiveSessionId();
 
     if (loadedSessions.length === 0) {
       const newSession: ChatSession = {
@@ -287,92 +200,111 @@ export function ChatInterface() {
       setActiveSession(newSession.id);
       setActiveSessionId(newSession.id);
       saveSessions([newSession]);
+      setMessages([]);
+      loadDocsForSession(newSession.id);
     } else {
       setSessions(loadedSessions);
       const activeId =
-        savedActiveId && loadedSessions.find((s) => s.id === savedActiveId)
-          ? savedActiveId
+        savedActive && loadedSessions.some((s) => s.id === savedActive)
+          ? savedActive
           : loadedSessions[0].id;
       setActiveSession(activeId);
-      const loadedMessages = loadMessages(activeId);
-      setMessages(loadedMessages);
-      setShowQuickQuestions(
-        loadedMessages.length === 1 && loadedMessages[0].role === "assistant",
-      );
+      setMessages(loadMessages(activeId));
+      loadDocsForSession(activeId);
     }
-    setIsHydrated(true);
-  }, []);
 
-  // Save messages when they change
+    setIsHydrated(true);
+    refreshRegistry();
+  }, [loadDocsForSession, refreshRegistry]);
+
+  // Apply theme class to <html>
   useEffect(() => {
-    if (isHydrated && activeSessionId) {
-      saveMessages(activeSessionId, messages);
-      const title = extractTitle(messages);
-      setSessions((prev) => {
-        const updated = prev.map((s) =>
-          s.id === activeSessionId
-            ? { ...s, title, updatedAt: new Date().toISOString() }
-            : s,
-        );
-        saveSessions(updated);
-        return updated;
-      });
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    if (preferences.theme === "dark") {
+      root.classList.add("dark");
+    } else {
+      root.classList.remove("dark");
     }
+  }, [preferences.theme]);
+
+  // Save messages & update session title
+  useEffect(() => {
+    if (!isHydrated || !activeSessionId) return;
+    saveMessages(activeSessionId, messages);
+    const derived = extractTitleFromMessages(messages);
+    setSessions((prev) => {
+      const updated = prev.map((s) => {
+        if (s.id !== activeSessionId) return s;
+        const nextTitle =
+          s.title === "New Chat" && derived !== "New Chat" ? derived : s.title;
+        return { ...s, title: nextTitle, updatedAt: new Date().toISOString() };
+      });
+      saveSessions(updated);
+      return updated;
+    });
   }, [messages, isHydrated, activeSessionId]);
 
-  /**
-   * Scroll to bottom of messages
-   */
-  const scrollToBottom = useCallback(() => {
+  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, []);
+  }, [messages, streamingContent]);
 
   useEffect(() => {
-    scrollToBottom();
-  }, [messages, scrollToBottom]);
-
-  /**
-   * Auto-resize textarea based on content
-   */
-  const adjustTextareaHeight = useCallback(() => {
     if (inputRef.current) {
       inputRef.current.style.height = "auto";
-      inputRef.current.style.height = `${Math.min(inputRef.current.scrollHeight, 120)}px`;
+      inputRef.current.style.height = `${Math.min(inputRef.current.scrollHeight, 160)}px`;
     }
+  }, [input]);
+
+  const updatePreferences = useCallback((patch: Partial<AvenPreferences>) => {
+    setPreferences((prev) => {
+      const next = { ...prev, ...patch };
+      savePreferences(next);
+      return next;
+    });
   }, []);
 
-  useEffect(() => {
-    adjustTextareaHeight();
-  }, [input, adjustTextareaHeight]);
+  // Voice hooks
+  const voiceInput = useVoiceInput({
+    onTranscript: (chunk) => {
+      setInput((prev) => (prev ? `${prev.trimEnd()} ${chunk}` : chunk));
+    },
+  });
 
-  /**
-   * Handle model selection change
-   */
-  const handleModelChange = (modelId: string) => {
-    setSelectedModel(modelId);
-    localStorage.setItem(MODEL_KEY, modelId);
-    setModelDropdownOpen(false);
-  };
+  const voiceOutput = useVoiceOutput({
+    voiceName: preferences.voiceName,
+    rate: preferences.voiceRate,
+    onSpeechEnd: () => {
+      if (preferences.continuousVoice && voiceInput.supported) {
+        voiceInput.startRecording();
+      }
+    },
+  });
 
-  /**
-   * Handle temperature change
-   */
-  const handleTemperatureChange = (value: number) => {
-    setTemperature(value);
-    localStorage.setItem(TEMPERATURE_KEY, value.toString());
-  };
+  const currentModel = useMemo(
+    () =>
+      models.find((m) => m.id === preferences.selectedModel) ||
+      models.find((m) => m.modelId === preferences.selectedModel) ||
+      models.find((m) => m.available) ||
+      models[0],
+    [models, preferences.selectedModel],
+  );
 
-  /**
-   * Handle system prompt change
-   */
-  const handleSystemPromptChange = (value: string) => {
-    setSystemPrompt(value);
-    localStorage.setItem(SYSTEM_PROMPT_KEY, value);
-  };
+  const visionUnsupportedWarning = useMemo(() => {
+    if (pendingImages.length === 0 || !currentModel) return null;
+    if (currentModel.capabilities.vision) return null;
+    const visionModels = models
+      .filter((m) => m.available && m.capabilities.vision)
+      .slice(0, 3)
+      .map((m) => m.displayName);
+    return `${currentModel.displayName} is text-only and cannot inspect images.${
+      visionModels.length > 0
+        ? ` Switch to a vision model like ${visionModels.join(", ")}.`
+        : " Please select a vision-capable model."
+    }`;
+  }, [pendingImages.length, currentModel, models]);
 
-  /**
-   * Create new chat session
-   */
+  // Session management
   const createNewChat = () => {
     const newSession: ChatSession = {
       id: generateId(),
@@ -380,150 +312,201 @@ export function ChatInterface() {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    const updatedSessions = [newSession, ...sessions];
-    setSessions(updatedSessions);
-    saveSessions(updatedSessions);
+    const updated = [newSession, ...sessions];
+    setSessions(updated);
+    saveSessions(updated);
     setActiveSession(newSession.id);
     setActiveSessionId(newSession.id);
-    setMessages([createWelcomeMessage()]);
-    setShowQuickQuestions(true);
+    setMessages([]);
+    setPendingImages([]);
+    setSessionDocs([]);
+    setErrorBanner(null);
     setSidebarOpen(false);
   };
 
-  /**
-   * Switch to a different session
-   */
   const selectSession = (sessionId: string) => {
     if (sessionId === activeSessionId) return;
     setActiveSession(sessionId);
     setActiveSessionId(sessionId);
-    const loadedMessages = loadMessages(sessionId);
-    setMessages(loadedMessages);
-    setShowQuickQuestions(
-      loadedMessages.length === 1 && loadedMessages[0].role === "assistant",
-    );
+    setMessages(loadMessages(sessionId));
+    setPendingImages([]);
+    setErrorBanner(null);
     setSidebarOpen(false);
+    loadDocsForSession(sessionId);
   };
 
-  /**
-   * Delete a session
-   */
+  const renameSession = (sessionId: string, title: string) => {
+    setSessions((prev) => {
+      const updated = prev.map((s) =>
+        s.id === sessionId ? { ...s, title } : s,
+      );
+      saveSessions(updated);
+      return updated;
+    });
+  };
+
   const deleteSession = (sessionId: string) => {
-    deleteMessages(sessionId);
-    const updatedSessions = sessions.filter((s) => s.id !== sessionId);
-    setSessions(updatedSessions);
-    saveSessions(updatedSessions);
+    deleteSessionMessages(sessionId);
+    const updated = sessions.filter((s) => s.id !== sessionId);
+    setSessions(updated);
+    saveSessions(updated);
     if (sessionId === activeSessionId) {
-      if (updatedSessions.length > 0) selectSession(updatedSessions[0].id);
+      if (updated.length > 0) selectSession(updated[0].id);
       else createNewChat();
     }
   };
 
-  /**
-   * Send message to API and handle streaming response
-   */
-  const sendMessage = async (messageText: string) => {
-    if (!messageText.trim() || isLoading) return;
-
-    setShowQuickQuestions(false);
-    const userMessage: Message = {
+  const handleClearAllChats = () => {
+    clearAllChatData();
+    const newSession: ChatSession = {
       id: generateId(),
-      role: "user",
-      content: messageText.trim(),
-      timestamp: new Date().toISOString(),
+      title: "New Chat",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
+    setSessions([newSession]);
+    saveSessions([newSession]);
+    setActiveSession(newSession.id);
+    setActiveSessionId(newSession.id);
+    setMessages([]);
+    setSessionDocs([]);
+  };
 
-    // Get current messages before adding the new one
-    const currentMessages = [...messages, userMessage];
+  // File & Image upload handling
+  const processFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0 || !activeSessionId) return;
+    setErrorBanner(null);
 
-    setMessages((prev) => [...prev, userMessage]);
-    setInput("");
-    setIsLoading(true);
-    setStreamingContent("");
+    for (const file of files) {
+      if (ACCEPTED_IMAGE_TYPES.has(file.type)) {
+        if (file.size > 8 * 1024 * 1024) {
+          setErrorBanner(`Image "${file.name}" exceeds the 8 MB limit.`);
+          continue;
+        }
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("Failed to read image."));
+          reader.readAsDataURL(file);
+        });
+        setPendingImages((prev) => [
+          ...prev,
+          { name: file.name, mimeType: file.type, dataUrl },
+        ]);
+        continue;
+      }
 
-    // Create a placeholder message for streaming
-    const assistantMessageId = generateId();
+      const ext = "." + (file.name.split(".").pop()?.toLowerCase() || "");
+      if (!ACCEPTED_DOC_EXTS.includes(ext)) {
+        setErrorBanner(
+          `Unsupported file "${file.name}". Supported: PDF, TXT, MD, DOCX, CSV, XLSX, PNG, JPG, WEBP.`,
+        );
+        continue;
+      }
 
-    try {
-      const accumulatedContent = await streamChatResponse({
-        message: messageText,
-        history: currentMessages,
-      });
-
-      // Final message with complete content
-      const assistantMessage: Message = {
-        id: assistantMessageId,
-        role: "assistant",
-        content: accumulatedContent,
-        timestamp: new Date().toISOString(),
-      };
-
-      setMessages((prev) => [...prev, assistantMessage]);
-      setStreamingContent("");
-    } catch (error) {
-      console.error("Chat error:", error);
-      const errorMessage: Message = {
-        id: assistantMessageId,
-        role: "assistant",
-        content:
-          error instanceof Error && error.message
-            ? error.message
-            : "Sorry, I encountered an error. Please try again!",
-        timestamp: new Date().toISOString(),
-      };
-      setMessages((prev) => [...prev, errorMessage]);
-      setStreamingContent("");
-    } finally {
-      setIsLoading(false);
+      setIsUploadingDoc(true);
+      try {
+        const formData = new FormData();
+        formData.append("sessionId", activeSessionId);
+        formData.append("file", file);
+        const res = await fetch("/api/documents", {
+          method: "POST",
+          body: formData,
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setErrorBanner(data.error || `Failed to process "${file.name}".`);
+        } else if (data.document) {
+          setSessionDocs((prev) => [...prev, data.document]);
+        }
+      } catch {
+        setErrorBanner(`Failed to upload "${file.name}".`);
+      } finally {
+        setIsUploadingDoc(false);
+      }
     }
   };
 
-  /**
-   * Stream a chat completion from /api/chat/stream with SSE parsing and error handling
-   */
-  const streamChatResponse = async ({
-    message: userMessageText,
-    history,
-  }: {
-    message: string;
-    history: Message[];
-  }): Promise<string> => {
+  const removeSessionDoc = async (docId: string) => {
+    if (!activeSessionId) return;
+    try {
+      const res = await fetch(
+        `/api/documents?sessionId=${encodeURIComponent(activeSessionId)}&docId=${encodeURIComponent(docId)}`,
+        { method: "DELETE" },
+      );
+      if (res.ok) {
+        const data = await res.json();
+        setSessionDocs(Array.isArray(data.documents) ? data.documents : []);
+      }
+    } catch {
+      // Ignore
+    }
+  };
+
+  // Stop generation
+  const stopGeneration = () => {
+    abortControllerRef.current?.abort();
+  };
+
+  // Streaming helper
+  const streamChat = async (options: {
+    userText: string;
+    history: ChatMessage[];
+    images?: ImageAttachmentInput[];
+  }) => {
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     const response = await fetch("/api/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
       body: JSON.stringify({
-        message: userMessageText,
-        model: selectedModel,
-        temperature,
-        customSystemPrompt: systemPrompt,
-        messages: history.map((m) => ({
+        message: options.userText,
+        model: currentModel?.id || preferences.selectedModel,
+        temperature: preferences.temperature,
+        customSystemPrompt: preferences.systemPrompt,
+        autoFallback: preferences.autoFallback,
+        contextWindow: preferences.contextWindow,
+        sessionId: activeSessionId,
+        images: options.images,
+        messages: options.history.map((m) => ({
           role: m.role,
           content: m.content,
+          images: m.images,
         })),
       }),
     });
 
     if (!response.ok) {
-      let errorMsg = `Request failed (${response.status})`;
+      let errMsg = `Request failed (${response.status})`;
       try {
         const errData = await response.json();
-        if (errData?.error) {
-          errorMsg = errData.error;
-        }
+        if (errData?.error) errMsg = errData.error;
       } catch {
-        // Ignore JSON parse errors on error response
+        // ignore
       }
-      throw new Error(errorMsg);
+      throw new Error(errMsg);
     }
 
     const reader = response.body?.getReader();
-    if (!reader) {
-      throw new Error("Response stream unavailable. Please try again.");
-    }
+    if (!reader) throw new Error("Response stream unavailable.");
 
     const decoder = new TextDecoder();
     let buffer = "";
-    let accumulatedContent = "";
+    let accumulated = "";
+    type StreamMeta = {
+      provider?: string;
+      providerName?: string;
+      model?: string;
+      modelName?: string;
+      fallbackUsed?: boolean;
+      fallbackFrom?: string;
+      fallbackReason?: string;
+    };
+    let finalMeta: StreamMeta | null = null;
+    let finalMetrics: ChatMessage["metrics"] | undefined;
 
     while (true) {
       const { done, value } = await reader.read();
@@ -538,676 +521,898 @@ export function ChatInterface() {
         const data = line.slice(6).trim();
         if (data === "[DONE]") continue;
 
-        let parsed: { content?: string; error?: string } | null = null;
+        let parsed: {
+          type?: string;
+          meta?: StreamMeta;
+          content?: string;
+          error?: string;
+          firstTokenMs?: number;
+          totalMs?: number;
+          tokensPerSecond?: number;
+        } | null = null;
+
         try {
           parsed = JSON.parse(data);
         } catch {
-          // Skip invalid JSON chunks
+          continue;
         }
 
-        if (parsed?.error) {
-          throw new Error(parsed.error);
-        }
-        if (parsed?.content) {
-          accumulatedContent += parsed.content;
-          setStreamingContent(accumulatedContent);
+        if (parsed?.error) throw new Error(parsed.error);
+        if (parsed?.type === "meta" && parsed.meta) {
+          finalMeta = parsed.meta;
+          setStreamingMeta(parsed.meta);
+        } else if (parsed?.type === "metrics") {
+          finalMetrics = {
+            firstTokenMs: parsed.firstTokenMs,
+            totalMs: parsed.totalMs,
+            tokensPerSecond: parsed.tokensPerSecond,
+          };
+        } else if (parsed?.content) {
+          accumulated += parsed.content;
+          setStreamingContent(accumulated);
         }
       }
     }
 
-    const finalContent = accumulatedContent.trim();
-    if (!finalContent) {
-      throw new Error(
-        "Gemini returned an empty response. Please try again.",
-      );
-    }
-
-    return finalContent;
+    return {
+      content: accumulated.trim(),
+      meta: finalMeta,
+      metrics: finalMetrics,
+    };
   };
 
-  /**
-   * Handle form submission
-   */
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    sendMessage(input);
-  };
+  const runAssistantTurn = async (
+    userText: string,
+    updatedHistory: ChatMessage[],
+    images?: ImageAttachmentInput[],
+  ) => {
+    setIsLoading(true);
+    setStreamingContent("");
+    setStreamingMeta(null);
+    setErrorBanner(null);
 
-  /**
-   * Handle keyboard shortcuts
-   */
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      sendMessage(input);
-    }
-  };
+    const assistantId = generateId();
 
-  /**
-   * Clear current chat
-   */
-  const clearChat = () => {
-    setMessages([createWelcomeMessage()]);
-    setShowQuickQuestions(true);
-  };
-
-  /**
-   * Copy message content to clipboard
-   */
-  const copyToClipboard = async (content: string, messageId: string) => {
     try {
-      await navigator.clipboard.writeText(content);
-      setCopiedId(messageId);
-      setTimeout(() => setCopiedId(null), 2000);
-    } catch (error) {
-      console.error("Failed to copy:", error);
+      const result = await streamChat({
+        userText,
+        history: updatedHistory,
+        images,
+      });
+
+      if (!result.content) {
+        throw new Error("Empty response received from AI provider.");
+      }
+
+      const assistantMsg: ChatMessage = {
+        id: assistantId,
+        role: "assistant",
+        content: result.content,
+        timestamp: new Date().toISOString(),
+        modelId: result.meta?.model,
+        modelName: result.meta?.modelName || currentModel?.displayName,
+        providerName: result.meta?.providerName || currentModel?.providerName,
+        fallbackUsed: result.meta?.fallbackUsed,
+        fallbackFrom: result.meta?.fallbackFrom,
+        fallbackReason: result.meta?.fallbackReason,
+        metrics: result.metrics,
+      };
+
+      setMessages((prev) => [...prev, assistantMsg]);
+      refreshRegistry();
+
+      if (preferences.autoReadResponses && voiceOutput.supported) {
+        voiceOutput.speak(assistantId, result.content);
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        // Keep whatever was streamed so far if user clicked Stop
+        setStreamingContent((partial) => {
+          if (partial.trim()) {
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: assistantId,
+                role: "assistant",
+                content: partial.trim() + "\n\n*[Generation stopped]*",
+                timestamp: new Date().toISOString(),
+                modelName: currentModel?.displayName,
+                providerName: currentModel?.providerName,
+              },
+            ]);
+          }
+          return "";
+        });
+      } else {
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : "Failed to generate a response. Please try again.";
+        setErrorBanner(msg);
+      }
+    } finally {
+      setIsLoading(false);
+      setStreamingContent("");
+      setStreamingMeta(null);
+      abortControllerRef.current = null;
     }
   };
 
-  /**
-   * Export chat as markdown file
-   */
-  const exportChat = () => {
-    const session = sessions.find((s) => s.id === activeSessionId);
-    const title = session?.title || "Chat Export";
-    const date = new Date().toLocaleDateString();
+  const sendMessage = async (textOverride?: string) => {
+    const text = (textOverride ?? input).trim();
+    if ((!text && pendingImages.length === 0) || isLoading) return;
 
-    let markdown = `# ${title}\n\n`;
-    markdown += `*Exported on ${date}*\n\n---\n\n`;
+    if (voiceInput.isRecording) voiceInput.stopRecording();
 
-    messages.forEach((msg) => {
-      if (msg.role === "user") {
-        markdown += `## User\n\n${msg.content}\n\n`;
-      } else {
-        markdown += `## AI\n\n${msg.content}\n\n`;
-      }
-    });
+    const attachmentsSummary: MessageAttachmentSummary[] = [
+      ...pendingImages.map((img) => ({
+        name: img.name,
+        type: "image" as const,
+      })),
+      ...sessionDocs.map((d) => ({
+        name: d.fileName,
+        type: "document" as const,
+        sizeBytes: d.sizeBytes,
+        chunkCount: d.chunkCount,
+      })),
+    ];
 
-    const blob = new Blob([markdown], { type: "text/markdown" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${title.replace(/[^a-z0-9]/gi, "_").toLowerCase()}_${Date.now()}.md`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  };
+    const imagesToSend = pendingImages.length > 0 ? [...pendingImages] : undefined;
 
-  /**
-   * Start editing a user message
-   */
-  const startEditing = (messageId: string, content: string) => {
-    setEditingMessageId(messageId);
-    setEditingContent(content);
-    setTimeout(() => editInputRef.current?.focus(), 0);
-  };
-
-  /**
-   * Cancel editing
-   */
-  const cancelEditing = () => {
-    setEditingMessageId(null);
-    setEditingContent("");
-  };
-
-  /**
-   * Save edited message and regenerate AI response
-   */
-  const saveEdit = async (messageId: string) => {
-    if (!editingContent.trim() || isLoading) return;
-
-    // Find the index of the message being edited
-    const messageIndex = messages.findIndex((m) => m.id === messageId);
-    if (messageIndex === -1) return;
-
-    // Remove all messages after the edited message (including AI responses)
-    const newMessages = messages.slice(0, messageIndex);
-
-    // Add the edited message
-    const editedMessage: Message = {
+    const userMsg: ChatMessage = {
       id: generateId(),
       role: "user",
+      content: text || "Please analyze the attached image(s).",
+      timestamp: new Date().toISOString(),
+      images: imagesToSend,
+      attachments:
+        attachmentsSummary.length > 0 ? attachmentsSummary : undefined,
+    };
+
+    const nextHistory = [...messages, userMsg];
+    setMessages(nextHistory);
+    if (!textOverride) setInput("");
+    setPendingImages([]);
+
+    await runAssistantTurn(userMsg.content, nextHistory, imagesToSend);
+  };
+
+  const saveEdit = async (messageId: string) => {
+    if (!editingContent.trim() || isLoading) return;
+    const idx = messages.findIndex((m) => m.id === messageId);
+    if (idx === -1) return;
+
+    const prior = messages.slice(0, idx);
+    const edited: ChatMessage = {
+      ...messages[idx],
+      id: generateId(),
       content: editingContent.trim(),
       timestamp: new Date().toISOString(),
     };
-
-    const updatedMessages = [...newMessages, editedMessage];
-    setMessages(updatedMessages);
+    const nextHistory = [...prior, edited];
+    setMessages(nextHistory);
     setEditingMessageId(null);
     setEditingContent("");
-    setIsLoading(true);
-    setStreamingContent("");
 
-    // Get new AI response
-    try {
-      const accumulatedContent = await streamChatResponse({
-        message: editingContent.trim(),
-        history: updatedMessages,
-      });
-
-      const assistantMessage: Message = {
-        id: generateId(),
-        role: "assistant",
-        content: accumulatedContent,
-        timestamp: new Date().toISOString(),
-      };
-
-      setMessages((prev) => [...prev, assistantMessage]);
-      setStreamingContent("");
-    } catch (error) {
-      console.error("Chat error:", error);
-      const errorMessage: Message = {
-        id: generateId(),
-        role: "assistant",
-        content:
-          error instanceof Error && error.message
-            ? error.message
-            : "Sorry, I encountered an error. Please try again!",
-        timestamp: new Date().toISOString(),
-      };
-      setMessages((prev) => [...prev, errorMessage]);
-      setStreamingContent("");
-    } finally {
-      setIsLoading(false);
-    }
+    await runAssistantTurn(edited.content, nextHistory, edited.images);
   };
 
-  /**
-   * Regenerate AI response for the last user message
-   */
-  const regenerateResponse = async (afterMessageId: string) => {
+  const regenerateResponse = async (userMessageId: string) => {
     if (isLoading) return;
+    const idx = messages.findIndex((m) => m.id === userMessageId);
+    if (idx === -1 || messages[idx].role !== "user") return;
 
-    // Find the user message to regenerate response for
-    const messageIndex = messages.findIndex((m) => m.id === afterMessageId);
-    if (messageIndex === -1) return;
-
-    const userMessage = messages[messageIndex];
-    if (userMessage.role !== "user") return;
-
-    // Remove the AI response(s) after this user message
-    const newMessages = messages.slice(0, messageIndex + 1);
-    setMessages(newMessages);
-    setIsLoading(true);
-    setStreamingContent("");
-
-    // Get new AI response
-    try {
-      const accumulatedContent = await streamChatResponse({
-        message: userMessage.content,
-        history: newMessages,
-      });
-
-      const assistantMessage: Message = {
-        id: generateId(),
-        role: "assistant",
-        content: accumulatedContent,
-        timestamp: new Date().toISOString(),
-      };
-
-      setMessages((prev) => [...prev, assistantMessage]);
-      setStreamingContent("");
-    } catch (error) {
-      console.error("Chat error:", error);
-      const errorMessage: Message = {
-        id: generateId(),
-        role: "assistant",
-        content:
-          error instanceof Error && error.message
-            ? error.message
-            : "Sorry, I encountered an error. Please try again!",
-        timestamp: new Date().toISOString(),
-      };
-      setMessages((prev) => [...prev, errorMessage]);
-      setStreamingContent("");
-    } finally {
-      setIsLoading(false);
-    }
+    const nextHistory = messages.slice(0, idx + 1);
+    setMessages(nextHistory);
+    await runAssistantTurn(
+      messages[idx].content,
+      nextHistory,
+      messages[idx].images,
+    );
   };
 
-  /**
-   * Improve/enhance the current prompt using AI
-   */
   const improvePrompt = async () => {
     if (!input.trim() || isImproving || isLoading) return;
-
     setIsImproving(true);
     try {
-      const response = await fetch("/api/chat", {
+      const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: selectedModel,
-          message: `Please improve and enhance this prompt to be clearer, more specific, and more effective. Only return the improved prompt itself, nothing else - no explanations, no quotes, just the improved prompt text:\n\n${input}`,
+          model: currentModel?.id || preferences.selectedModel,
+          autoFallback: preferences.autoFallback,
+          message: `Improve this prompt to be clearer and more effective. Return ONLY the improved prompt text:\n\n${input}`,
         }),
       });
-
-      const data = await response.json();
-      if (response.ok && data.response) {
+      const data = await res.json();
+      if (res.ok && data.response) {
         setInput(data.response.trim());
         inputRef.current?.focus();
       }
-    } catch (error) {
-      console.error("Error improving prompt:", error);
     } finally {
       setIsImproving(false);
     }
   };
 
+  const copyToClipboard = async (text: string, id: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  const setFeedback = (messageId: string, vote: "up" | "down") => {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId
+          ? { ...m, feedback: m.feedback === vote ? undefined : vote }
+          : m,
+      ),
+    );
+  };
+
+  const exportChat = () => {
+    const session = sessions.find((s) => s.id === activeSessionId);
+    const title = session?.title || "AVEN AI Chat";
+    let md = `# ${title}\n\n*Exported from AVEN AI on ${new Date().toLocaleDateString()}*\n\n---\n\n`;
+    for (const m of messages) {
+      md += `## ${m.role === "user" ? "User" : `AVEN AI (${m.modelName || "Assistant"})`}\n\n${m.content}\n\n`;
+    }
+    const blob = new Blob([md], { type: "text/markdown" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${title.replace(/[^a-z0-9]/gi, "_").toLowerCase()}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
-    <div className="flex h-full w-full">
+    <div
+      className="flex h-full w-full relative"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setIsDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+        setIsDragging(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setIsDragging(false);
+        if (e.dataTransfer.files?.length) {
+          processFiles(e.dataTransfer.files);
+        }
+      }}
+    >
+      {/* Drag & drop overlay */}
+      {isDragging && (
+        <div className="fixed inset-0 z-50 bg-indigo-950/70 backdrop-blur-xs border-2 border-dashed border-sky-400 flex items-center justify-center pointer-events-none">
+          <div className="px-6 py-4 rounded-2xl bg-slate-900/90 text-center">
+            <Paperclip className="h-8 w-8 text-sky-400 mx-auto mb-2" />
+            <p className="text-sm font-semibold text-white">
+              Drop files or images to attach
+            </p>
+            <p className="text-xs text-slate-400 mt-1">
+              PDF, DOCX, TXT, CSV, XLSX, PNG, JPG, WEBP
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Sidebar */}
       <ChatSidebar
         sessions={sessions}
         activeSessionId={activeSessionId}
         onNewChat={createNewChat}
         onSelectSession={selectSession}
+        onRenameSession={renameSession}
         onDeleteSession={deleteSession}
+        onOpenSettings={() => setSettingsOpen(true)}
         isOpen={sidebarOpen}
         isCollapsed={sidebarCollapsed}
-        onToggle={() => setSidebarOpen(!sidebarOpen)}
-        onCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
+        onToggle={() => setSidebarOpen((o) => !o)}
+        onCollapse={() => setSidebarCollapsed((c) => !c)}
       />
 
-      {/* Main Chat Area */}
+      {/* Main Chat Column */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Bar with Model Selector */}
-        <div className="flex items-center justify-between px-4 py-2 border-b border-blue-900/10">
-          <div className="flex items-center gap-2">
+        {/* Top Bar */}
+        <header className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800/80 flex items-center justify-between gap-3 bg-white/60 dark:bg-[#080d18]/80 backdrop-blur-md">
+          <div className="flex items-center gap-2.5 pl-10 lg:pl-0">
             {sidebarCollapsed && (
               <Button
                 variant="ghost"
                 size="icon"
                 onClick={() => setSidebarCollapsed(false)}
-                className="hidden lg:flex h-8 w-8 text-slate-400 hover:text-white"
-                title="Show sidebar"
+                className="hidden lg:flex h-8 w-8 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                title="Expand sidebar"
               >
                 <PanelLeft className="h-4 w-4" />
               </Button>
             )}
+            {(sidebarCollapsed || true) && (
+              <div className={sidebarCollapsed ? "block" : "lg:hidden"}>
+                <AvenLogo size={24} />
+              </div>
+            )}
+            <ModelSelector
+              models={models}
+              selectedModelId={preferences.selectedModel}
+              onSelectModel={(id) => updatePreferences({ selectedModel: id })}
+              freeMode={freeMode}
+            />
           </div>
 
-          {/* Model Selector Dropdown */}
           <div className="flex items-center gap-2">
-            <div className="relative">
-              <button
-                onClick={() => setModelDropdownOpen(!modelDropdownOpen)}
-                className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium glass-card hover:bg-blue-900/30 border-blue-700/30 hover:border-blue-600/50 rounded-lg text-slate-300 transition-all"
+            {freeMode && (
+              <span
+                className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25"
+                title="Free-Only Mode is ON"
               >
-                <span className="text-slate-500">Model:</span>
-                <span className="text-blue-300">
-                  {AI_MODELS.find((m) => m.id === selectedModel)?.name ||
-                    "Select"}
-                </span>
-                <ChevronDown
-                  className={`h-3 w-3 transition-transform ${modelDropdownOpen ? "rotate-180" : ""}`}
-                />
-              </button>
-
-              {modelDropdownOpen && (
-                <>
-                  {/* Backdrop */}
-                  <div
-                    className="fixed inset-0 z-40"
-                    onClick={() => setModelDropdownOpen(false)}
-                  />
-                  {/* Dropdown Menu */}
-                  <div className="absolute right-0 top-full mt-1 z-50 min-w-[200px] glass-card rounded-lg border border-blue-700/30 shadow-xl overflow-hidden">
-                    {AI_MODELS.map((model) => (
-                      <button
-                        key={model.id}
-                        onClick={() => handleModelChange(model.id)}
-                        className={`w-full px-3 py-2 text-left text-xs hover:bg-blue-900/30 transition-colors flex items-center justify-between ${
-                          selectedModel === model.id
-                            ? "bg-blue-900/20 text-blue-300"
-                            : "text-slate-300"
-                        }`}
-                      >
-                        <span>{model.name}</span>
-                        <span className="text-slate-500 text-[10px]">
-                          {model.provider}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-
-            {/* Settings Button */}
-            <button
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Free Mode
+              </span>
+            )}
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={exportChat}
+              disabled={messages.length === 0}
+              className="h-8 w-8 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+              title="Export chat as Markdown"
+            >
+              <Download className="h-4 w-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
               onClick={() => setSettingsOpen(true)}
-              className="p-1.5 text-xs font-medium glass-card hover:bg-blue-900/30 border-blue-700/30 hover:border-blue-600/50 rounded-lg text-slate-400 hover:text-slate-200 transition-all"
-              title="Settings"
+              className="h-8 w-8 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+              title="Settings & Providers"
             >
               <Settings className="h-4 w-4" />
-            </button>
+            </Button>
           </div>
-        </div>
+        </header>
 
-        {/* Settings Modal */}
-        {settingsOpen && (
-          <>
-            {/* Modal Backdrop */}
-            <div
-              className="fixed inset-0 bg-black/50 z-50"
-              onClick={() => setSettingsOpen(false)}
-            />
-            {/* Modal Content */}
-            <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-full max-w-md glass-card rounded-xl border border-blue-700/30 shadow-2xl p-6">
-              <div className="flex items-center justify-between mb-6">
-                <h2 className="text-lg font-semibold text-white">Settings</h2>
-                <button
-                  onClick={() => setSettingsOpen(false)}
-                  className="p-1 text-slate-400 hover:text-white transition-colors"
-                >
-                  <X className="h-5 w-5" />
-                </button>
+        {/* Messages Area */}
+        <div className="flex-1 overflow-y-auto px-4 py-6">
+          {messages.length === 0 && !isLoading ? (
+            /* Welcome Screen */
+            <div className="h-full max-w-2xl mx-auto flex flex-col items-center justify-center text-center px-4">
+              <div className="mb-4">
+                <AvenLogo size={52} showText={false} />
               </div>
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight bg-gradient-to-r from-sky-400 via-indigo-400 to-purple-400 bg-clip-text text-transparent">
+                Welcome to AVEN AI
+              </h1>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mt-2 max-w-md">
+                Fast, multi-provider AI assistant with automatic free-model
+                fallback, document RAG, vision, and voice chat.
+              </p>
 
-              {/* Temperature Slider */}
-              <div className="mb-6">
-                <label className="block text-sm font-medium text-slate-300 mb-2">
-                  Temperature: {temperature.toFixed(1)}
-                </label>
-                <input
-                  type="range"
-                  min="0"
-                  max="2"
-                  step="0.1"
-                  value={temperature}
-                  onChange={(e) =>
-                    handleTemperatureChange(parseFloat(e.target.value))
-                  }
-                  className="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-blue-500"
-                />
-                <div className="flex justify-between text-xs text-slate-500 mt-1">
-                  <span>Precise (0)</span>
-                  <span>Creative (2)</span>
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full mt-8">
+                {SUGGESTED_PROMPTS.map((item) => (
+                  <button
+                    key={item.title}
+                    type="button"
+                    onClick={() => sendMessage(item.prompt)}
+                    className="p-3.5 rounded-xl text-left glass-card hover:border-indigo-500/40 transition-all group"
+                  >
+                    <p className="text-xs font-semibold text-slate-800 dark:text-slate-200 group-hover:text-indigo-500 dark:group-hover:text-sky-400">
+                      {item.title}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
+                      {item.prompt}
+                    </p>
+                  </button>
+                ))}
               </div>
-
-              {/* System Prompt */}
-              <div className="mb-6">
-                <label className="block text-sm font-medium text-slate-300 mb-2">
-                  Custom System Prompt
-                </label>
-                <textarea
-                  value={systemPrompt}
-                  onChange={(e) => handleSystemPromptChange(e.target.value)}
-                  placeholder="Add custom instructions for the AI (e.g., 'Always respond in bullet points' or 'Be concise')"
-                  className="w-full h-24 px-3 py-2 text-sm bg-slate-800/50 border border-slate-700 rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500 resize-none"
-                />
-                <p className="text-xs text-slate-500 mt-1">
-                  This will be added to the system prompt for all messages.
-                </p>
-              </div>
-
-              {/* Save Button */}
-              <button
-                onClick={() => setSettingsOpen(false)}
-                className="w-full py-2 px-4 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg transition-colors"
-              >
-                Done
-              </button>
             </div>
-          </>
-        )}
-
-        {/* Messages Container */}
-        <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
-          {messages.map((msg, index) => (
-            <div key={msg.id} className="animate-fadeIn">
-              {msg.role === "assistant" ? (
-                <div className="max-w-3xl mx-auto group">
-                  {/* AI Label */}
-                  <p className="text-xs text-blue-400 font-medium mb-0.5 ml-1">
-                    AI
-                  </p>
-                  {/* Message Bubble */}
-                  <div className="glass-card rounded-2xl px-4 py-3 text-slate-200 text-sm leading-relaxed prose prose-invert prose-sm max-w-none prose-headings:text-slate-100 prose-p:text-slate-200 prose-strong:text-white prose-code:text-blue-300 prose-code:bg-blue-950/50 prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-pre:bg-transparent prose-pre:border-0 prose-pre:p-0 prose-a:text-blue-400 prose-ul:text-slate-200 prose-ol:text-slate-200 prose-li:text-slate-200 relative">
-                    <ReactMarkdown
-                      remarkPlugins={[remarkGfm]}
-                      components={{
-                        code: CodeBlock as any,
-                      }}
-                    >
-                      {msg.content}
-                    </ReactMarkdown>
-                    {/* Copy Button */}
-                    <button
-                      onClick={() => copyToClipboard(msg.content, msg.id)}
-                      className="absolute top-2 right-2 p-1.5 rounded-lg bg-slate-800/50 hover:bg-slate-700/50 text-slate-400 hover:text-white opacity-0 group-hover:opacity-100 transition-all"
-                      title="Copy message"
-                    >
-                      {copiedId === msg.id ? (
-                        <Check className="h-3.5 w-3.5 text-green-400" />
+          ) : (
+            <div className="max-w-3xl mx-auto space-y-6">
+              {messages.map((msg, index) => (
+                <div key={msg.id} className="animate-fadeIn">
+                  {msg.role === "user" ? (
+                    <div className="flex flex-col items-end group">
+                      {editingMessageId === msg.id ? (
+                        <div className="w-full max-w-xl">
+                          <textarea
+                            ref={editInputRef}
+                            value={editingContent}
+                            onChange={(e) => setEditingContent(e.target.value)}
+                            rows={3}
+                            className="w-full px-4 py-3 text-sm rounded-2xl bg-white dark:bg-slate-900 border border-indigo-500 focus:outline-none resize-none"
+                          />
+                          <div className="flex justify-end gap-2 mt-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingMessageId(null)}
+                              className="px-3 py-1 text-xs rounded-lg bg-slate-200 dark:bg-slate-800"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => saveEdit(msg.id)}
+                              className="px-3 py-1 text-xs rounded-lg bg-indigo-600 text-white"
+                            >
+                              Save &amp; Resend
+                            </button>
+                          </div>
+                        </div>
                       ) : (
-                        <Copy className="h-3.5 w-3.5" />
+                        <>
+                          {msg.images && msg.images.length > 0 && (
+                            <div className="flex flex-wrap gap-2 mb-2 justify-end">
+                              {msg.images.map((img, i) => (
+                                <img
+                                  key={i}
+                                  src={img.dataUrl}
+                                  alt={img.name}
+                                  className="h-24 w-24 object-cover rounded-xl border border-slate-700"
+                                />
+                              ))}
+                            </div>
+                          )}
+                          <div className="max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed bg-indigo-600 text-white shadow-sm whitespace-pre-wrap break-words">
+                            {msg.content}
+                          </div>
+                          <div className="flex items-center gap-1.5 mt-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <span className="text-[10px] text-slate-400">
+                              {formatTime(msg.timestamp)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMessageId(msg.id);
+                                setEditingContent(msg.content);
+                              }}
+                              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                              title="Edit & resend"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(msg.content, msg.id)}
+                              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                              title="Copy"
+                            >
+                              {copiedId === msg.id ? (
+                                <Check className="h-3 w-3 text-emerald-500" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                            </button>
+                            {index < messages.length - 1 && (
+                              <button
+                                type="button"
+                                onClick={() => regenerateResponse(msg.id)}
+                                disabled={isLoading}
+                                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                                title="Regenerate response"
+                              >
+                                <RotateCcw className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                        </>
                       )}
-                    </button>
-                  </div>
-
-                  {/* Quick Questions - Show after first message */}
-                  {index === 0 &&
-                    showQuickQuestions &&
-                    messages.length === 1 && (
-                      <div className="flex flex-wrap gap-2 mt-4">
-                        {quickQuestions.map((q) => (
-                          <button
-                            key={q.label}
-                            onClick={() => sendMessage(q.question)}
-                            disabled={isLoading}
-                            className="px-4 py-2 text-sm font-medium glass-card hover:bg-blue-900/30 border-blue-700/30 hover:border-blue-600/50 rounded-xl text-blue-300 transition-all disabled:opacity-50 flex items-center gap-2"
-                          >
-                            {q.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                </div>
-              ) : (
-                <div className="max-w-3xl mx-auto group">
-                  {/* User Label */}
-                  <p className="text-xs text-slate-400 font-medium mb-0.5 ml-1">
-                    User
-                  </p>
-                  {/* Message Bubble - Edit Mode */}
-                  {editingMessageId === msg.id ? (
-                    <div className="max-w-[80%]">
-                      <textarea
-                        ref={editInputRef}
-                        value={editingContent}
-                        onChange={(e) => setEditingContent(e.target.value)}
-                        className="w-full bg-slate-800/60 border border-blue-500/50 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 resize-none"
-                        rows={3}
-                      />
-                      <div className="flex gap-2 mt-2">
-                        <button
-                          onClick={cancelEditing}
-                          className="px-3 py-1.5 text-xs text-slate-400 hover:text-white bg-slate-800/50 hover:bg-slate-700/50 rounded-lg transition-all flex items-center gap-1"
-                        >
-                          <X className="h-3 w-3" /> Cancel
-                        </button>
-                        <button
-                          onClick={() => saveEdit(msg.id)}
-                          disabled={!editingContent.trim() || isLoading}
-                          className="px-3 py-1.5 text-xs text-white bg-blue-600 hover:bg-blue-500 rounded-lg transition-all disabled:opacity-50 flex items-center gap-1"
-                        >
-                          <Send className="h-3 w-3" /> Save & Send
-                        </button>
-                      </div>
                     </div>
                   ) : (
-                    <div className="bg-slate-800/60 backdrop-blur-sm border border-slate-700/30 rounded-2xl px-4 py-3 text-sm max-w-[80%] leading-relaxed text-slate-300 inline-block break-all">
-                      {msg.content}
-                    </div>
-                  )}
-                  {/* Action Buttons - Below message, icon-only, doesn't take space when hidden */}
-                  {!editingMessageId && (
-                    <div className="h-0 flex gap-1 opacity-0 group-hover:opacity-100 group-hover:h-auto group-hover:mt-1 transition-all overflow-visible">
-                      <button
-                        onClick={() => startEditing(msg.id, msg.content)}
-                        className="p-1.5 rounded-lg bg-slate-800/30 hover:bg-slate-700/50 text-slate-400 hover:text-white transition-all"
-                        title="Edit message"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        onClick={() => copyToClipboard(msg.content, msg.id)}
-                        className="p-1.5 rounded-lg bg-slate-800/30 hover:bg-slate-700/50 text-slate-400 hover:text-white transition-all"
-                        title="Copy message"
-                      >
-                        {copiedId === msg.id ? (
-                          <Check className="h-3.5 w-3.5 text-green-400" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
+                    <div className="group space-y-1.5">
+                      {/* Attribution & Fallback Notice */}
+                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        <AvenLogo size={18} showText={false} />
+                        <span className="font-semibold text-slate-700 dark:text-slate-200">
+                          AVEN AI
+                        </span>
+                        {msg.modelName && (
+                          <span className="px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 text-[10px]">
+                            {msg.modelName}
+                            {msg.providerName ? ` · ${msg.providerName}` : ""}
+                          </span>
                         )}
-                      </button>
-                      {/* Regenerate - Show if next message is AI */}
-                      {index < messages.length - 1 &&
-                        messages[index + 1]?.role === "assistant" && (
+                        {msg.fallbackUsed && (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[10px]"
+                            title={msg.fallbackReason}
+                          >
+                            <Info className="h-2.5 w-2.5" />
+                            Fallback from {msg.fallbackFrom}
+                          </span>
+                        )}
+                        {msg.metrics?.totalMs && (
+                          <span className="text-[10px] text-slate-400">
+                            {msg.metrics.firstTokenMs}ms TTFT ·{" "}
+                            {msg.metrics.tokensPerSecond} tok/s
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Assistant Content */}
+                      <div className="glass-card rounded-2xl px-4 py-3.5 text-sm leading-relaxed prose prose-slate dark:prose-invert prose-sm max-w-none prose-pre:bg-transparent prose-pre:p-0 prose-pre:border-0">
+                        <ReactMarkdown
+                          remarkPlugins={[remarkGfm]}
+                          components={{ code: CodeBlock as never }}
+                        >
+                          {msg.content}
+                        </ReactMarkdown>
+                      </div>
+
+                      {/* Assistant Action Bar */}
+                      <div className="flex items-center gap-1.5 pl-1 opacity-70 group-hover:opacity-100 transition-opacity">
+                        <button
+                          type="button"
+                          onClick={() => copyToClipboard(msg.content, msg.id)}
+                          className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                          title="Copy response"
+                        >
+                          {copiedId === msg.id ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-500" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+
+                        {voiceOutput.supported && (
+                          <>
+                            {voiceOutput.speakingMessageId === msg.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={voiceOutput.pauseOrResume}
+                                  className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-sky-400"
+                                  title={
+                                    voiceOutput.isPaused ? "Resume" : "Pause"
+                                  }
+                                >
+                                  {voiceOutput.isPaused ? (
+                                    <Play className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <Pause className="h-3.5 w-3.5" />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={voiceOutput.stop}
+                                  className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-rose-400"
+                                  title="Stop speech"
+                                >
+                                  <Square className="h-3 w-3" />
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  voiceOutput.speak(msg.id, msg.content)
+                                }
+                                className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                                title="Read aloud"
+                              >
+                                <Volume2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </>
+                        )}
+
+                        {index > 0 && messages[index - 1]?.role === "user" && (
                           <button
-                            onClick={() => regenerateResponse(msg.id)}
+                            type="button"
+                            onClick={() =>
+                              regenerateResponse(messages[index - 1].id)
+                            }
                             disabled={isLoading}
-                            className="p-1.5 rounded-lg bg-slate-800/30 hover:bg-slate-700/50 text-slate-400 hover:text-white transition-all disabled:opacity-50"
-                            title="Regenerate AI response"
+                            className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                            title="Regenerate"
                           >
                             <RotateCcw className="h-3.5 w-3.5" />
                           </button>
                         )}
+
+                        <button
+                          type="button"
+                          onClick={() => setFeedback(msg.id, "up")}
+                          className={`p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 ${
+                            msg.feedback === "up"
+                              ? "text-emerald-500"
+                              : "text-slate-400"
+                          }`}
+                          title="Helpful"
+                        >
+                          <ThumbsUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFeedback(msg.id, "down")}
+                          className={`p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 ${
+                            msg.feedback === "down"
+                              ? "text-rose-500"
+                              : "text-slate-400"
+                          }`}
+                          title="Not helpful"
+                        >
+                          <ThumbsDown className="h-3.5 w-3.5" />
+                        </button>
+
+                        <span className="text-[10px] text-slate-400 ml-1">
+                          {formatTime(msg.timestamp)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              {/* Active Streaming Bubble */}
+              {isLoading && (
+                <div className="space-y-1.5 animate-fadeIn">
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <AvenLogo size={18} showText={false} />
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                      AVEN AI
+                    </span>
+                    {streamingMeta?.modelName && (
+                      <span className="px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 text-[10px]">
+                        {streamingMeta.modelName} · {streamingMeta.providerName}
+                      </span>
+                    )}
+                    {streamingMeta?.fallbackUsed && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500 text-[10px]">
+                        Fallback from {streamingMeta.fallbackFrom}
+                      </span>
+                    )}
+                  </div>
+
+                  {streamingContent ? (
+                    <div className="glass-card rounded-2xl px-4 py-3.5 text-sm leading-relaxed prose prose-slate dark:prose-invert prose-sm max-w-none prose-pre:bg-transparent prose-pre:p-0 prose-pre:border-0">
+                      <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
+                        components={{ code: CodeBlock as never }}
+                      >
+                        {streamingContent}
+                      </ReactMarkdown>
+                      <span className="inline-block w-2 h-4 bg-sky-400 animate-pulse ml-0.5 align-middle" />
+                    </div>
+                  ) : (
+                    <div className="glass-card rounded-2xl px-4 py-3 inline-flex items-center gap-2 text-xs text-slate-400">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
+                      <span>Thinking...</span>
                     </div>
                   )}
                 </div>
               )}
-            </div>
-          ))}
 
-          {/* Streaming Content Display */}
-          {isLoading && streamingContent && (
-            <div className="max-w-3xl mx-auto animate-fadeIn">
-              <p className="text-xs text-blue-400 font-medium mb-0.5 ml-1">
-                AI
-              </p>
-              <div className="glass-card rounded-2xl px-4 py-3 text-slate-200 text-sm leading-relaxed prose prose-invert prose-sm max-w-none prose-headings:text-slate-100 prose-p:text-slate-200 prose-strong:text-white prose-code:text-blue-300 prose-code:bg-blue-950/50 prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-pre:bg-transparent prose-pre:border-0 prose-pre:p-0 prose-a:text-blue-400 prose-ul:text-slate-200 prose-ol:text-slate-200 prose-li:text-slate-200">
-                <ReactMarkdown
-                  remarkPlugins={[remarkGfm]}
-                  components={{
-                    code: CodeBlock as any,
-                  }}
-                >
-                  {streamingContent}
-                </ReactMarkdown>
-                <span className="inline-block w-2 h-4 bg-blue-400 animate-pulse ml-0.5" />
-              </div>
+              <div ref={messagesEndRef} />
             </div>
           )}
-
-          {/* Loading Indicator (when no streaming content yet) */}
-          {isLoading && !streamingContent && (
-            <div className="max-w-3xl mx-auto animate-fadeIn">
-              <p className="text-xs text-blue-400 font-medium mb-0.5 ml-1">
-                AI
-              </p>
-              <div className="glass-card rounded-2xl px-4 py-4 inline-block">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 bg-blue-400 rounded-full animate-bounce [animation-delay:-0.3s]" />
-                  <span className="w-2 h-2 bg-indigo-400 rounded-full animate-bounce [animation-delay:-0.15s]" />
-                  <span className="w-2 h-2 bg-purple-400 rounded-full animate-bounce" />
-                </div>
-              </div>
-            </div>
-          )}
-
-          <div ref={messagesEndRef} />
         </div>
 
-        {/* Input Area - Blended with background */}
-        <div className="px-4 py-4">
-          <div className="max-w-3xl mx-auto">
-            <form onSubmit={handleSubmit} className="flex items-center gap-3">
-              {/* Clear Chat Button */}
-              <Button
-                type="button"
-                onClick={clearChat}
-                variant="ghost"
-                size="icon"
-                className="h-11 w-11 rounded-xl bg-slate-800/30 hover:bg-blue-900/30 text-slate-400 hover:text-slate-200 shrink-0 border-0"
-                title="Clear chat"
-              >
-                <RefreshCw className="h-4 w-4" />
-              </Button>
-
-              {/* Export Chat Button */}
-              <Button
-                type="button"
-                onClick={exportChat}
-                variant="ghost"
-                size="icon"
-                className="h-11 w-11 rounded-xl bg-slate-800/30 hover:bg-blue-900/30 text-slate-400 hover:text-slate-200 shrink-0 border-0"
-                title="Export chat as markdown"
-                disabled={messages.length <= 1}
-              >
-                <Download className="h-4 w-4" />
-              </Button>
-
-              {/* Input Field */}
-              <div className="flex-1 relative">
-                <textarea
-                  ref={inputRef}
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={handleKeyDown}
-                  placeholder="Ask me anything..."
-                  rows={1}
-                  className="w-full bg-slate-800/40 backdrop-blur-sm border-0 focus:ring-2 focus:ring-blue-500/30 rounded-xl px-4 py-3 text-sm text-white placeholder:text-slate-500 focus:outline-none transition-all resize-none pr-12"
-                  disabled={isLoading || isImproving}
-                />
+        {/* Composer Area */}
+        <div className="px-4 pb-4 pt-2">
+          <div className="max-w-3xl mx-auto space-y-2">
+            {/* Error / Voice / Vision Warnings */}
+            {(errorBanner || voiceInput.voiceError || visionUnsupportedWarning) && (
+              <div className="px-3.5 py-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-300 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+                  <span>
+                    {visionUnsupportedWarning ||
+                      errorBanner ||
+                      voiceInput.voiceError}
+                  </span>
+                </div>
                 <button
                   type="button"
-                  onClick={improvePrompt}
-                  disabled={!input.trim() || isLoading || isImproving}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-blue-400 disabled:text-slate-700 disabled:cursor-not-allowed transition-colors"
-                  title="Improve prompt with AI"
+                  onClick={() => {
+                    setErrorBanner(null);
+                    voiceInput.clearVoiceError();
+                  }}
+                  className="text-slate-400 hover:text-white"
                 >
-                  {isImproving ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Sparkles className="h-4 w-4" />
-                  )}
+                  <X className="h-3.5 w-3.5" />
                 </button>
               </div>
+            )}
 
-              {/* Send Button */}
-              <Button
-                type="submit"
-                disabled={!input.trim() || isLoading}
-                size="icon"
-                className="h-10 w-10 rounded-xl bg-slate-800/50 hover:bg-blue-900/30 text-slate-400 hover:text-slate-200 disabled:opacity-50 shrink-0 transition-all border-0"
+            {/* Attached Documents & Images Preview */}
+            {(pendingImages.length > 0 || sessionDocs.length > 0 || isUploadingDoc) && (
+              <div className="flex flex-wrap gap-2">
+                {pendingImages.map((img, i) => (
+                  <div
+                    key={i}
+                    className="relative group rounded-xl overflow-hidden border border-slate-300 dark:border-slate-700 bg-slate-900"
+                  >
+                    <img
+                      src={img.dataUrl}
+                      alt={img.name}
+                      className="h-14 w-14 object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingImages((prev) =>
+                          prev.filter((_, idx) => idx !== i),
+                        )
+                      }
+                      className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-black/70 text-white hover:bg-rose-600"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+
+                {sessionDocs.map((doc) => (
+                  <div
+                    key={doc.id}
+                    className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-slate-200/80 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 text-xs"
+                  >
+                    <FileText className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+                    <span className="max-w-[140px] truncate font-medium">
+                      {doc.fileName}
+                    </span>
+                    <span className="text-[10px] text-slate-400">
+                      {doc.chunkCount} chunks
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removeSessionDoc(doc.id)}
+                      className="text-slate-400 hover:text-rose-400"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+
+                {isUploadingDoc && (
+                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-800/60 text-xs text-slate-300">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-400" />
+                    Indexing document...
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Main Composer Box */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendMessage();
+              }}
+              className="glass-card rounded-2xl p-2 flex items-end gap-2"
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept=".pdf,.txt,.md,.docx,.csv,.xlsx,.xls,image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files?.length) processFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isLoading}
+                className="p-2.5 rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors shrink-0"
+                title="Attach documents or images"
               >
-                {isLoading ? (
+                <Paperclip className="h-4 w-4" />
+              </button>
+
+              <textarea
+                ref={inputRef}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    sendMessage();
+                  }
+                }}
+                placeholder={
+                  voiceInput.isRecording
+                    ? "Listening... speak now"
+                    : "Message AVEN AI..."
+                }
+                rows={1}
+                disabled={isLoading || isImproving}
+                className="flex-1 bg-transparent py-2.5 px-1 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none resize-none max-h-40"
+              />
+
+              {/* Improve Prompt */}
+              <button
+                type="button"
+                onClick={improvePrompt}
+                disabled={!input.trim() || isLoading || isImproving}
+                className="p-2.5 rounded-xl text-slate-400 hover:text-indigo-500 disabled:opacity-30 transition-colors shrink-0"
+                title="Enhance prompt with AI"
+              >
+                {isImproving ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
-                  <Send className="h-4 w-4" />
+                  <Sparkles className="h-4 w-4" />
                 )}
-              </Button>
+              </button>
+
+              {/* Voice Input */}
+              <button
+                type="button"
+                onClick={voiceInput.toggleRecording}
+                disabled={isLoading}
+                className={`p-2.5 rounded-xl transition-colors shrink-0 ${
+                  voiceInput.isRecording
+                    ? "bg-rose-500/20 text-rose-500 animate-pulse"
+                    : "text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800"
+                }`}
+                title={
+                  voiceInput.isRecording
+                    ? "Stop recording"
+                    : "Voice input (speech-to-text)"
+                }
+              >
+                {voiceInput.isRecording ? (
+                  <MicOff className="h-4 w-4" />
+                ) : (
+                  <Mic className="h-4 w-4" />
+                )}
+              </button>
+
+              {/* Send or Stop */}
+              {isLoading ? (
+                <button
+                  type="button"
+                  onClick={stopGeneration}
+                  className="p-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white transition-colors shrink-0"
+                  title="Stop generation"
+                >
+                  <Square className="h-4 w-4" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!input.trim() && pendingImages.length === 0}
+                  className="p-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-35 text-white transition-colors shrink-0"
+                  title="Send message"
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              )}
             </form>
 
-            <p className="text-xs text-slate-600 mt-3 text-center">
-              Press{" "}
-              <kbd className="px-1.5 py-0.5 bg-slate-800/30 rounded text-slate-400">
-                Enter
-              </kbd>{" "}
-              to send •{" "}
-              <kbd className="px-1.5 py-0.5 bg-slate-800/30 rounded text-slate-400">
-                Shift + Enter
-              </kbd>{" "}
-              for new line
+            <p className="text-[11px] text-slate-400 text-center">
+              AVEN AI can make mistakes. Verify important information.{" "}
+              <span className="hidden sm:inline">
+                • Enter to send • Shift + Enter for new line
+              </span>
             </p>
           </div>
         </div>
       </div>
+
+      {/* Settings Modal */}
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        providers={providers}
+        freeMode={freeMode}
+        latencyStats={latencyStats}
+        preferences={preferences}
+        voices={voiceOutput.voices}
+        onUpdatePreferences={updatePreferences}
+        onRefreshRegistry={refreshRegistry}
+        onClearAllChats={handleClearAllChats}
+      />
     </div>
   );
 }

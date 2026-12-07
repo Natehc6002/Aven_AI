@@ -4,6 +4,7 @@ import type {
   ChatMessageInput,
   ImageAttachmentInput,
 } from "@/lib/providers/types";
+import { retrieveRelevantChunks } from "@/lib/rag";
 
 /**
  * Streaming Chat API Route (SSE) — Multi-Provider + Automatic Fallback + Latency Metrics
@@ -20,6 +21,7 @@ export async function POST(req: Request) {
       contextWindow = 20,
       images,
       ragContext,
+      sessionId,
     } = await req.json();
 
     if (
@@ -43,11 +45,24 @@ export async function POST(req: Request) {
         ? Math.min(contextWindow, 50)
         : 20;
 
-    const knowledge = await getKnowledge();
+    const [knowledge, retrievedRag] = await Promise.all([
+      getKnowledge(),
+      typeof sessionId === "string" && sessionId
+        ? retrieveRelevantChunks(sessionId, userText || "summary")
+        : Promise.resolve(""),
+    ]);
+
+    const combinedRag = [
+      typeof ragContext === "string" ? ragContext : "",
+      retrievedRag,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+
     const systemInstruction = buildSystemInstruction({
       knowledge,
       customSystemPrompt,
-      ragContext: typeof ragContext === "string" ? ragContext : undefined,
+      ragContext: combinedRag || undefined,
     });
 
     const formattedMessages: ChatMessageInput[] = [];

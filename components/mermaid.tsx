@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback, useMemo } from "react";
-import { Maximize2, X, RotateCcw, Code, Eye } from "lucide-react";
+import { useEffect, useRef, useState, useCallback } from "react";
+import { Maximize2, X, RotateCcw, Code, Eye, Check, Copy } from "lucide-react";
 import { createPortal } from "react-dom";
+import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
+import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
 
 /**
  * Simple JSON syntax highlighter that returns styled HTML
@@ -579,6 +581,57 @@ export function CodeBlock({ className, children }: CodeBlockProps) {
     );
   }
 
-  // Otherwise, render as a regular code block
-  return <code className={className}>{children}</code>;
+  // Inline code (no language class and no newlines)
+  const isInline = !language && !code.includes("\n");
+  if (isInline) {
+    return (
+      <code className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800/80 text-indigo-700 dark:text-sky-300 text-[0.85em] font-mono">
+        {children}
+      </code>
+    );
+  }
+
+  // Fenced code block with syntax highlighting + copy button
+  return (
+    <div className="relative group my-3 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-[#111827]">
+      <div className="flex items-center justify-between bg-slate-900/90 px-3.5 py-1.5 border-b border-slate-800">
+        <span className="text-[11px] uppercase tracking-wider text-slate-400 font-mono">
+          {language || "code"}
+        </span>
+        <button
+          onClick={handleCopy}
+          type="button"
+          className="flex items-center gap-1.5 px-2 py-1 text-xs rounded-md bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition-colors"
+          title="Copy code"
+        >
+          {copied ? (
+            <>
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="text-emerald-400">Copied</span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-3.5 h-3.5" />
+              <span>Copy</span>
+            </>
+          )}
+        </button>
+      </div>
+      <div className="overflow-x-auto text-xs">
+        <SyntaxHighlighter
+          language={language || "text"}
+          style={oneDark}
+          customStyle={{
+            margin: 0,
+            padding: "0.875rem 1rem",
+            background: "transparent",
+            fontSize: "0.8rem",
+            lineHeight: "1.55",
+          }}
+        >
+          {code}
+        </SyntaxHighlighter>
+      </div>
+    </div>
+  );
 }

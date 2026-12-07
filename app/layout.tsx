@@ -5,10 +5,11 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Knowledge AI - Your Intelligent Assistant",
-  description: "AI-powered chat assistant with specialized knowledge",
+  title: "AVEN AI — Intelligent Multi-Provider Assistant",
+  description:
+    "Fast, streaming AI assistant with multi-provider fallback, document RAG, vision, and voice chat.",
   icons: {
-    icon: "/favicon.ico",
+    icon: "/icon.svg",
   },
 };
 
@@ -18,7 +19,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" className="dark" suppressHydrationWarning>
       <body className={inter.className}>{children}</body>
     </html>
   );
