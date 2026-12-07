@@ -308,6 +308,22 @@ export function ChatInterface() {
     },
   });
 
+  // Sync keepAlive flag for VoiceModal without triggering restart loops
+  useEffect(() => {
+    voiceInput.setKeepAlive(
+      voiceModalOpen &&
+        !voiceMuted &&
+        !isLoading &&
+        !voiceOutput.speakingMessageId,
+    );
+  }, [
+    voiceModalOpen,
+    voiceMuted,
+    isLoading,
+    voiceOutput.speakingMessageId,
+    voiceInput.setKeepAlive,
+  ]);
+
   const currentModel = useMemo(
     () =>
       models.find((m) => m.id === preferences.selectedModel) ||
@@ -1473,6 +1489,7 @@ export function ChatInterface() {
                   setVoiceMuted(false);
                   setVoiceLastUserText("");
                   setVoiceLastAiText("");
+                  voiceInput.setKeepAlive(true);
                   if (voiceInput.supported && !voiceInput.isRecording) {
                     voiceInput.startRecording(false);
                   }
@@ -1551,8 +1568,9 @@ export function ChatInterface() {
           }
         }}
         onEndConversation={() => {
+          voiceInput.setKeepAlive(false);
           voiceOutput.stop();
-          voiceInput.stopRecording();
+          voiceInput.abortRecording();
           stopGeneration();
           setVoiceModalOpen(false);
         }}

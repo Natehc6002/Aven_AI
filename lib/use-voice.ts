@@ -37,6 +37,8 @@ export function useVoiceInput(options: {
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const isRecordingRef = useRef(false);
+  const keepAliveRef = useRef(false);
+  const latestInterimRef = useRef("");
   const sessionTokenRef = useRef(0);
   const onTranscriptRef = useRef(onTranscript);
   onTranscriptRef.current = onTranscript;
@@ -52,9 +54,14 @@ export function useVoiceInput(options: {
     setSupported(Boolean(win.SpeechRecognition || win.webkitSpeechRecognition));
   }, []);
 
+  const setKeepAlive = useCallback((active: boolean) => {
+    keepAliveRef.current = active;
+  }, []);
+
   const stopRecording = useCallback(() => {
     sessionTokenRef.current += 1;
     isRecordingRef.current = false;
+    latestInterimRef.current = "";
     try {
       recognitionRef.current?.stop();
     } catch {
@@ -67,6 +74,7 @@ export function useVoiceInput(options: {
   const abortRecording = useCallback(() => {
     sessionTokenRef.current += 1;
     isRecordingRef.current = false;
+    latestInterimRef.current = "";
     try {
       if (recognitionRef.current?.abort) {
         recognitionRef.current.abort();
@@ -119,10 +127,12 @@ export function useVoiceInput(options: {
         }
 
         const cleanInterim = interimChunk.replace(/\s+/g, " ").trim();
+        latestInterimRef.current = cleanInterim;
         setInterimText(cleanInterim);
 
         const cleanFinal = finalChunk.replace(/\s+/g, " ").trim();
         if (cleanFinal) {
+          latestInterimRef.current = "";
           setInterimText("");
           onTranscriptRef.current(cleanFinal);
           onFinalUtteranceRef.current?.(cleanFinal);
@@ -132,6 +142,7 @@ export function useVoiceInput(options: {
       rec.onerror = (event) => {
         if (sessionTokenRef.current !== token) return;
         if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+          keepAliveRef.current = false;
           setVoiceError(
             "Microphone permission denied. Please allow microphone access in your browser.",
           );
@@ -139,13 +150,37 @@ export function useVoiceInput(options: {
           setVoiceError(`Voice input error: ${event.error}`);
         }
         isRecordingRef.current = false;
-        setInterimText("");
-        setIsRecording(false);
+        if (!keepAliveRef.current) {
+          setInterimText("");
+          setIsRecording(false);
+        }
       };
 
       rec.onend = () => {
         if (sessionTokenRef.current !== token) return;
         isRecordingRef.current = false;
+
+        // If Chrome ended recognition with a short word (like "hi") still in interim, commit it!
+        const pending = latestInterimRef.current.trim();
+        if (pending) {
+          latestInterimRef.current = "";
+          setInterimText("");
+          onTranscriptRef.current(pending);
+          onFinalUtteranceRef.current?.(pending);
+          setIsRecording(false);
+          return;
+        }
+
+        // Otherwise, if VoiceModal is still open & idle, keep listening seamlessly without flashing "Ready"
+        if (keepAliveRef.current) {
+          setTimeout(() => {
+            if (keepAliveRef.current && !isRecordingRef.current) {
+              startRecording(continuous);
+            }
+          }, 200);
+          return;
+        }
+
         setInterimText("");
         setIsRecording(false);
       };
@@ -175,6 +210,7 @@ export function useVoiceInput(options: {
     startRecording,
     stopRecording,
     abortRecording,
+    setKeepAlive,
     toggleRecording,
   };
 }
