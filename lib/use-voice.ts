@@ -27,11 +27,10 @@ interface SpeechRecognitionLike {
 }
 
 export function useVoiceInput(options: {
-  language?: string;
   onTranscript: (text: string) => void;
   onFinalUtterance?: (text: string) => void;
 }) {
-  const { language = "en-IN", onTranscript, onFinalUtterance } = options;
+  const { onTranscript, onFinalUtterance } = options;
   const [supported, setSupported] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [interimText, setInterimText] = useState("");
@@ -98,7 +97,7 @@ export function useVoiceInput(options: {
       const rec = new SpeechRec();
       rec.continuous = continuous;
       rec.interimResults = true;
-      rec.lang = language || navigator.language || "en-IN";
+      rec.lang = "en-US";
 
       rec.onresult = (event) => {
         if (sessionTokenRef.current !== token) return;
@@ -148,7 +147,7 @@ export function useVoiceInput(options: {
       setVoiceError("Could not start microphone recording.");
       setIsRecording(false);
     }
-  }, [language]);
+  }, []);
 
   const toggleRecording = useCallback(() => {
     if (isRecording) stopRecording();
@@ -247,11 +246,10 @@ function splitIntoSpeechChunks(text: string): string[] {
 
 export function useVoiceOutput(options: {
   voiceName: string;
-  language?: string;
   rate: number;
   onSpeechEnd?: () => void;
 }) {
-  const { voiceName, language = "en-IN", rate, onSpeechEnd } = options;
+  const { voiceName, rate, onSpeechEnd } = options;
   const [supported, setSupported] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
@@ -309,14 +307,9 @@ export function useVoiceOutput(options: {
       const clean = stripMarkdownForSpeech(text);
       if (!clean) return;
 
-      const langPrefix = (language || "en-IN").toLowerCase().slice(0, 2);
-      const langMatchedVoice =
-        voices.find((v) => v.lang.toLowerCase() === language.toLowerCase()) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith(langPrefix));
-
       const chosenVoice = voiceName
-        ? voices.find((v) => v.name === voiceName) || langMatchedVoice || voices[0]
-        : langMatchedVoice || voices[0];
+        ? voices.find((v) => v.name === voiceName) || voices[0]
+        : voices[0];
 
       const chunks = splitIntoSpeechChunks(clean);
       setSpeakingMessageId(messageId);
@@ -335,7 +328,7 @@ export function useVoiceOutput(options: {
         const utterance = new SpeechSynthesisUtterance(chunks[idx]);
         utterance.rate = Math.min(2, Math.max(0.5, rate || 1.02));
         utterance.pitch = 1.02;
-        utterance.lang = language || "en-IN";
+        utterance.lang = "en-US";
         if (chosenVoice) utterance.voice = chosenVoice;
 
         utterance.onend = () => speakChunk(idx + 1);
@@ -349,7 +342,7 @@ export function useVoiceOutput(options: {
 
       speakChunk(0);
     },
-    [rate, voiceName, language, voices],
+    [rate, voiceName, voices],
   );
 
   return {

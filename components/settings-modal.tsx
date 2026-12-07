@@ -17,10 +17,7 @@ import {
   Palette,
   Activity,
 } from "lucide-react";
-import {
-  type AvenPreferences,
-  VOICE_LANGUAGES,
-} from "@/lib/chat-storage";
+import type { AvenPreferences } from "@/lib/chat-storage";
 import type {
   PricingClassification,
   ProviderId,
@@ -698,25 +695,6 @@ export function SettingsModal({
 
           {activeTab === "voice" && (
             <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
-                  Voice Language (Speech Input &amp; Spoken Reply)
-                </label>
-                <select
-                  value={preferences.voiceLanguage}
-                  onChange={(e) =>
-                    onUpdatePreferences({ voiceLanguage: e.target.value })
-                  }
-                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
-                >
-                  {VOICE_LANGUAGES.map((l) => (
-                    <option key={l.code} value={l.code}>
-                      {l.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
                   Speech Voice
