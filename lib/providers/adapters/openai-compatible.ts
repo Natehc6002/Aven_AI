@@ -180,7 +180,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     };
 
     const timeoutController = new AbortController();
-    const timeoutId = setTimeout(() => timeoutController.abort(), 14_000);
+    const timeoutId = setTimeout(() => timeoutController.abort(), 7_500);
     const onParentAbort = () => timeoutController.abort();
     req.signal?.addEventListener("abort", onParentAbort, { once: true });
 

@@ -379,34 +379,39 @@ async function fetchHackerNewsAndScrape(
       hits?: Array<{ title?: string; url?: string; objectID?: string; created_at?: string }>;
     };
     const hits = (data.hits || []).filter((h) => h.title);
-    const topUrl = hits.find((h) => h.url)?.url;
-    const scraped = topUrl ? await scrapeWebPage(topUrl, signal, 1200) : null;
 
-    const results: SearchResult[] = hits.map((h) => ({
+    return hits.map((h) => ({
       title: h.title!,
       url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`,
-      snippet:
-        scraped && h.url === topUrl
-          ? scraped.snippet
-          : `Article (${h.created_at?.slice(0, 10) || "recent"})`,
+      snippet: `Article (${h.created_at?.slice(0, 10) || "recent"})`,
       source: "Hacker News",
     }));
-    return results;
   } catch {
     return [];
   }
 }
 
+const searchCache = new Map<
+  string,
+  { results: SearchResult[]; provider: string; at: number }
+>();
+
 /**
- * Perform fast live internet research & article scraping within a tight timeout budget.
+ * Perform fast live internet research & article scraping within a strict 1.2s budget.
  */
 export async function performWebResearch(
   query: string,
   maxResults = 4,
-  timeoutMs = 1500,
+  timeoutMs = 1200,
 ): Promise<{ results: SearchResult[]; provider: string }> {
   const cleanQuery = query.trim().slice(0, 260);
   if (!cleanQuery) return { results: [], provider: "none" };
+
+  const cacheKey = cleanQuery.toLowerCase();
+  const cached = searchCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 60_000) {
+    return { results: cached.results, provider: cached.provider };
+  }
 
   const apiKey = process.env.WEB_SEARCH_API_KEY?.trim();
   const controller = new AbortController();
@@ -525,10 +530,14 @@ export async function performWebResearch(
       }
     }
 
-    return {
+    const finalOut = {
       results: combined.slice(0, maxResults + 2),
       provider: combined.length > 0 ? "Live Web (News/Wiki/Articles)" : "none",
     };
+    if (finalOut.results.length > 0) {
+      searchCache.set(cacheKey, { ...finalOut, at: Date.now() });
+    }
+    return finalOut;
   } catch {
     return { results: [], provider: "none" };
   } finally {

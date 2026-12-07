@@ -74,10 +74,10 @@ export async function POST(req: Request) {
       hasDocuments,
     });
 
-    // Perform live web research & scraping (2.8s budget for reliable external fetches)
+    // Perform fast live web research (1.2s budget in voiceMode, 1.5s in text mode)
     const searchOutcome =
       analysis.needsWebResearch && !hasDocuments && userText
-        ? await performWebResearch(userText, 4, voiceMode ? 2800 : 3200)
+        ? await performWebResearch(userText, 4, voiceMode ? 1200 : 1500)
         : { results: [], provider: "none" };
 
     const searchContext = formatSearchContext(searchOutcome.results);
@@ -153,7 +153,7 @@ export async function POST(req: Request) {
             messages: formattedMessages,
             systemInstruction,
             temperature: selectedTemperature,
-            maxTokens: voiceMode ? 800 : 4096,
+            maxTokens: voiceMode ? 450 : 2048,
             autoFallback: validMode === "manual" ? false : Boolean(autoFallback),
             voiceMode: Boolean(voiceMode),
             signal: req.signal,

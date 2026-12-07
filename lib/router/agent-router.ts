@@ -197,19 +197,20 @@ function scoreModelForTask(
 
   const idLower = model.modelId.toLowerCase();
 
-  // Task suitability — in voiceMode or low-complexity/research/definition, prioritize <500ms direct Groq models
+  // Task suitability — in voiceMode or general/research/comparison/definition, prioritize <500ms direct Groq models
   if (
     voiceMode ||
     analysis.taskType === "simple" ||
     analysis.taskType === "research" ||
     analysis.taskType === "definition" ||
+    analysis.taskType === "comparison" ||
     analysis.complexity === "low"
   ) {
     if (model.provider === "groq") {
-      score += 32;
+      score += 36;
     }
     if (idLower.includes("qwen3.8-27b")) {
-      score += 50;
+      score += 55;
     } else if (idLower.includes("lite") || idLower.includes("flash")) {
       score += 24;
     } else if (idLower.endsWith("-20b") || idLower.includes("/gpt-oss-20b")) {
