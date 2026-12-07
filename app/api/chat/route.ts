@@ -1,17 +1,13 @@
 import { NextResponse } from "next/server";
-import {
-  DEFAULT_GEMINI_MODEL,
-  getGeminiClient,
-  mapGeminiError,
-} from "@/lib/gemini";
 import { buildSystemInstruction, getKnowledge } from "@/lib/knowledge";
+import { executeChatStream } from "@/lib/providers/manager";
 
 /**
- * Chat API Route (non-streaming, e.g. prompt enhancement)
+ * Non-streaming Chat API Route (e.g. prompt enhancement, title generation)
  */
 export async function POST(req: Request) {
   try {
-    const { message, model } = await req.json();
+    const { message, model, autoFallback = true } = await req.json();
 
     if (!message || typeof message !== "string") {
       return NextResponse.json(
@@ -20,51 +16,41 @@ export async function POST(req: Request) {
       );
     }
 
-    const ai = getGeminiClient();
-    if (!ai) {
-      return NextResponse.json(
-        {
-          error:
-            "Gemini API key is not configured. Please set GEMINI_API_KEY in .env.local.",
-        },
-        { status: 500 },
-      );
-    }
-
     const knowledge = await getKnowledge();
     const systemInstruction = buildSystemInstruction({ knowledge });
 
-    const selectedModel =
-      typeof model === "string" && model.trim()
-        ? model.trim()
-        : DEFAULT_GEMINI_MODEL;
-
-    const response = await ai.models.generateContent({
-      model: selectedModel,
-      contents: message,
-      config: {
-        systemInstruction,
-        temperature: 0.7,
-        maxOutputTokens: 1024,
-      },
+    const result = await executeChatStream({
+      requestedModel: typeof model === "string" ? model : undefined,
+      messages: [{ role: "user", content: message }],
+      systemInstruction,
+      temperature: 0.7,
+      maxTokens: 1024,
+      autoFallback: Boolean(autoFallback),
+      signal: req.signal,
     });
 
-    const generatedText = response.text;
-
-    if (!generatedText?.trim()) {
+    if (!result.fullText.trim()) {
       return NextResponse.json(
-        { error: "Empty response from Gemini AI" },
+        { error: "Empty response from AI provider" },
         { status: 500 },
       );
     }
 
-    return NextResponse.json({ response: generatedText.trim() });
+    return NextResponse.json({
+      response: result.fullText.trim(),
+      meta: result.meta,
+      metrics: {
+        firstTokenMs: result.firstTokenMs,
+        totalMs: result.totalMs,
+        tokensPerSecond: result.tokensPerSecond,
+      },
+    });
   } catch (error) {
-    const mapped = mapGeminiError(error);
-    console.error("Chat API error:", mapped.status, mapped.message);
+    const err = error as Error & { status?: number };
+    const status = err.status && err.status >= 400 ? err.status : 500;
     return NextResponse.json(
-      { error: mapped.message },
-      { status: mapped.status },
+      { error: err.message || "Failed to generate response." },
+      { status },
     );
   }
 }

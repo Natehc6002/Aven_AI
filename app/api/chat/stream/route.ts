@@ -1,13 +1,12 @@
-import type { Content } from "@google/genai";
-import {
-  DEFAULT_GEMINI_MODEL,
-  getGeminiClient,
-  mapGeminiError,
-} from "@/lib/gemini";
 import { buildSystemInstruction, getKnowledge } from "@/lib/knowledge";
+import { executeChatStream } from "@/lib/providers/manager";
+import type {
+  ChatMessageInput,
+  ImageAttachmentInput,
+} from "@/lib/providers/types";
 
 /**
- * Streaming Chat API Route (SSE)
+ * Streaming Chat API Route (SSE) — Multi-Provider + Automatic Fallback + Latency Metrics
  */
 export async function POST(req: Request) {
   try {
@@ -17,149 +16,133 @@ export async function POST(req: Request) {
       temperature,
       customSystemPrompt,
       messages: conversationHistory,
+      autoFallback = true,
+      contextWindow = 20,
+      images,
+      ragContext,
     } = await req.json();
 
-    if (!message || typeof message !== "string") {
-      return new Response(JSON.stringify({ error: "Message is required" }), {
-        status: 400,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
-
-    const ai = getGeminiClient();
-    if (!ai) {
+    if (
+      (!message || typeof message !== "string" || !message.trim()) &&
+      (!Array.isArray(images) || images.length === 0)
+    ) {
       return new Response(
-        JSON.stringify({
-          error:
-            "Gemini API key is not configured. Please set GEMINI_API_KEY in .env.local.",
-        }),
+        JSON.stringify({ error: "Message or image attachment is required." }),
         {
-          status: 500,
+          status: 400,
           headers: { "Content-Type": "application/json" },
         },
       );
     }
 
-    const selectedModel =
-      typeof model === "string" && model.trim()
-        ? model.trim()
-        : DEFAULT_GEMINI_MODEL;
-
+    const userText = typeof message === "string" ? message.trim() : "";
     const selectedTemperature =
       typeof temperature === "number" ? temperature : 0.7;
+    const maxHistory =
+      typeof contextWindow === "number" && contextWindow > 0
+        ? Math.min(contextWindow, 50)
+        : 20;
 
     const knowledge = await getKnowledge();
     const systemInstruction = buildSystemInstruction({
       knowledge,
       customSystemPrompt,
+      ragContext: typeof ragContext === "string" ? ragContext : undefined,
     });
 
-    // Build Gemini contents array with conversation history (limit to last 20 messages)
-    const contents: Content[] = [];
-
-    if (conversationHistory && Array.isArray(conversationHistory)) {
-      const recentHistory = conversationHistory.slice(-20);
-      for (const msg of recentHistory) {
+    const formattedMessages: ChatMessageInput[] = [];
+    if (Array.isArray(conversationHistory)) {
+      const recent = conversationHistory.slice(-maxHistory);
+      for (const msg of recent) {
         if (
           (msg.role === "user" || msg.role === "assistant") &&
           typeof msg.content === "string" &&
           msg.content.trim()
         ) {
-          const geminiRole = msg.role === "assistant" ? "model" : "user";
-          if (contents.length === 0 && geminiRole !== "user") {
+          if (formattedMessages.length === 0 && msg.role !== "user") {
             continue;
           }
-          contents.push({
-            role: geminiRole,
-            parts: [{ text: msg.content }],
+          formattedMessages.push({
+            role: msg.role,
+            content: msg.content,
+            images: Array.isArray(msg.images) ? msg.images : undefined,
           });
         }
       }
     }
 
-    const lastContent = contents[contents.length - 1];
-    const lastText = lastContent?.parts?.[0]?.text;
-    if (
-      !lastContent ||
-      lastContent.role !== "user" ||
-      lastText !== message
-    ) {
-      contents.push({
-        role: "user",
-        parts: [{ text: message }],
-      });
-    }
+    const attachedImages: ImageAttachmentInput[] | undefined =
+      Array.isArray(images) && images.length > 0 ? images : undefined;
 
-    let responseStream: Awaited<
-      ReturnType<typeof ai.models.generateContentStream>
-    >;
-    try {
-      responseStream = await ai.models.generateContentStream({
-        model: selectedModel,
-        contents,
-        config: {
-          systemInstruction,
-          temperature: selectedTemperature,
-          maxOutputTokens: 4096,
-          abortSignal: req.signal,
-        },
+    const lastMsg = formattedMessages[formattedMessages.length - 1];
+    if (!lastMsg || lastMsg.role !== "user" || lastMsg.content !== userText) {
+      formattedMessages.push({
+        role: "user",
+        content: userText || "Please analyze the attached image(s).",
+        images: attachedImages,
       });
-    } catch (error) {
-      const mapped = mapGeminiError(error);
-      console.error("Gemini API error:", mapped.status, mapped.message);
-      return new Response(JSON.stringify({ error: mapped.message }), {
-        status: mapped.status,
-        headers: { "Content-Type": "application/json" },
-      });
+    } else if (attachedImages && !lastMsg.images?.length) {
+      lastMsg.images = attachedImages;
     }
 
     const encoder = new TextEncoder();
 
     const readable = new ReadableStream({
       async start(controller) {
-        let hasText = false;
         try {
-          for await (const chunk of responseStream) {
-            if (req.signal.aborted) break;
-            const text = chunk.text;
-            if (text) {
-              hasText = true;
-              controller.enqueue(
-                encoder.encode(`data: ${JSON.stringify({ content: text })}\n\n`),
-              );
-            }
-          }
+          const result = await executeChatStream({
+            requestedModel: typeof model === "string" ? model : undefined,
+            messages: formattedMessages,
+            systemInstruction,
+            temperature: selectedTemperature,
+            maxTokens: 4096,
+            autoFallback: Boolean(autoFallback),
+            signal: req.signal,
+            onMeta: (meta) => {
+              if (!req.signal.aborted) {
+                controller.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({ type: "meta", meta })}\n\n`,
+                  ),
+                );
+              }
+            },
+            onToken: (token) => {
+              if (!req.signal.aborted) {
+                controller.enqueue(
+                  encoder.encode(
+                    `data: ${JSON.stringify({ content: token })}\n\n`,
+                  ),
+                );
+              }
+            },
+          });
 
-          if (!hasText && !req.signal.aborted) {
+          if (!req.signal.aborted) {
             controller.enqueue(
               encoder.encode(
                 `data: ${JSON.stringify({
-                  error:
-                    "Gemini returned an empty response. Please try rephrasing your question.",
+                  type: "metrics",
+                  firstTokenMs: result.firstTokenMs,
+                  totalMs: result.totalMs,
+                  tokensPerSecond: result.tokensPerSecond,
                 })}\n\n`,
               ),
             );
-          }
-
-          if (!req.signal.aborted) {
             controller.enqueue(encoder.encode("data: [DONE]\n\n"));
           }
           controller.close();
-        } catch (streamError) {
+        } catch (err) {
           if (req.signal.aborted) {
             controller.close();
             return;
           }
-          const mapped = mapGeminiError(streamError);
-          console.error("Gemini streaming error:", mapped.message);
+          const msg =
+            err instanceof Error && err.message
+              ? err.message
+              : "Failed to generate a response.";
           controller.enqueue(
-            encoder.encode(
-              `data: ${JSON.stringify({
-                error: hasText
-                  ? `Response stream interrupted: ${mapped.message}`
-                  : mapped.message,
-              })}\n\n`,
-            ),
+            encoder.encode(`data: ${JSON.stringify({ error: msg })}\n\n`),
           );
           controller.enqueue(encoder.encode("data: [DONE]\n\n"));
           controller.close();
@@ -175,10 +158,12 @@ export async function POST(req: Request) {
       },
     });
   } catch (error) {
-    const mapped = mapGeminiError(error);
-    console.error("Chat API error:", mapped.status, mapped.message);
-    return new Response(JSON.stringify({ error: mapped.message }), {
-      status: mapped.status,
+    const msg =
+      error instanceof Error && error.message
+        ? error.message
+        : "Invalid chat request.";
+    return new Response(JSON.stringify({ error: msg }), {
+      status: 400,
       headers: { "Content-Type": "application/json" },
     });
   }
