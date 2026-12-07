@@ -18,6 +18,7 @@ export async function POST(req: Request) {
       model,
       routingMode = "auto",
       voiceMode = false,
+      voiceLanguage = "en-IN",
       temperature,
       customSystemPrompt,
       messages: conversationHistory,
@@ -87,8 +88,29 @@ export async function POST(req: Request) {
       .filter(Boolean)
       .join("\n\n");
 
+    const VOICE_LANG_NAMES: Record<string, string> = {
+      "en-IN": "English",
+      "en-US": "English",
+      "hi-IN": "Hindi",
+      "kn-IN": "Kannada",
+      "ta-IN": "Tamil",
+      "te-IN": "Telugu",
+      "ml-IN": "Malayalam",
+      "mr-IN": "Marathi",
+      "bn-IN": "Bengali",
+      "gu-IN": "Gujarati",
+      "pa-IN": "Punjabi",
+    };
+
+    const targetLangName =
+      typeof voiceLanguage === "string" ? VOICE_LANG_NAMES[voiceLanguage] : undefined;
+
     const formattingGuidance = voiceMode
-      ? "Voice conversation mode: reply in 1-3 clear, natural spoken sentences without markdown tables or code blocks unless asked."
+      ? `Voice conversation mode: reply in 1-3 clear, natural spoken sentences without markdown tables or code blocks unless asked.${
+          targetLangName && !voiceLanguage.startsWith("en")
+            ? ` Respond naturally in ${targetLangName}.`
+            : ""
+        }`
       : analysis.formattingGuidance;
 
     const systemInstruction = buildSystemInstruction({

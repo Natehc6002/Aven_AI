@@ -59,10 +59,25 @@ export interface AvenPreferences {
   contextWindow: number;
   theme: "dark" | "light";
   voiceName: string;
+  voiceLanguage: string;
   voiceRate: number;
   autoReadResponses: boolean;
   continuousVoice: boolean;
 }
+
+export const VOICE_LANGUAGES = [
+  { code: "en-IN", label: "English (India)" },
+  { code: "en-US", label: "English (US)" },
+  { code: "hi-IN", label: "Hindi (हिन्दी)" },
+  { code: "kn-IN", label: "Kannada (ಕನ್ನಡ)" },
+  { code: "ta-IN", label: "Tamil (தமிழ்)" },
+  { code: "te-IN", label: "Telugu (తెలుగు)" },
+  { code: "ml-IN", label: "Malayalam (മലയാളം)" },
+  { code: "mr-IN", label: "Marathi (मराठी)" },
+  { code: "bn-IN", label: "Bengali (বাংলা)" },
+  { code: "gu-IN", label: "Gujarati (ગુજરાતી)" },
+  { code: "pa-IN", label: "Punjabi (ਪੰਜਾਬੀ)" },
+] as const;
 
 export const DEFAULT_PREFERENCES: AvenPreferences = {
   routingMode: "auto",
@@ -73,6 +88,7 @@ export const DEFAULT_PREFERENCES: AvenPreferences = {
   contextWindow: 20,
   theme: "dark",
   voiceName: "",
+  voiceLanguage: "en-IN",
   voiceRate: 1.0,
   autoReadResponses: false,
   continuousVoice: false,

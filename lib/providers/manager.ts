@@ -211,13 +211,15 @@ export async function executeChatStream(
       throw err;
     }
     if (freeMode && exact.pricing === "paid") {
-      const err = new Error(
-        `${exact.displayName} is a paid model and is blocked while Free-Only Mode is ON.`,
-      ) as Error & { status?: number };
-      err.status = 403;
-      throw err;
+      if (routingMode === "manual" || !autoFallback) {
+        const err = new Error(
+          `${exact.displayName} is a paid model and is blocked while Free-Only Mode is ON.`,
+        ) as Error & { status?: number };
+        err.status = 403;
+        throw err;
+      }
     }
-    if (hasImages && !exact.capabilities.vision) {
+    if (hasImages && !exact.capabilities.vision && (routingMode === "manual" || !autoFallback)) {
       const visionModels = models
         .filter((m) => m.available && m.capabilities.vision)
         .slice(0, 3)
@@ -422,7 +424,7 @@ export async function executeChatStream(
         }
 
         if (typedErr.retryable === false) {
-          if (!autoFallback || typedErr.status === 400) {
+          if (!autoFallback || routingMode === "manual") {
             throw typedErr;
           }
         }

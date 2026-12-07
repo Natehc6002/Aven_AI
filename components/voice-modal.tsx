@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { AvenLogo } from "@/components/aven-logo";
+import { VOICE_LANGUAGES } from "@/lib/chat-storage";
 
 interface VoiceModalProps {
   open: boolean;
@@ -20,9 +21,11 @@ interface VoiceModalProps {
   isThinking: boolean;
   isSpeaking: boolean;
   isPaused: boolean;
+  voiceLanguage: string;
   recognizedText: string;
   aiResponseText: string;
   voiceError: string | null;
+  onChangeVoiceLanguage: (lang: string) => void;
   onToggleMute: () => void;
   onStartListening: () => void;
   onStopSpeaking: () => void;
@@ -38,9 +41,11 @@ export function VoiceModal({
   isThinking,
   isSpeaking,
   isPaused,
+  voiceLanguage,
   recognizedText,
   aiResponseText,
   voiceError,
+  onChangeVoiceLanguage,
   onToggleMute,
   onStartListening,
   onStopSpeaking,
@@ -74,16 +79,30 @@ export function VoiceModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md">
       <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#0b1120] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col">
         {/* Top bar */}
-        <div className="px-5 py-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800/80">
+        <div className="px-5 py-4 flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800/80">
           <AvenLogo size={24} subtitle="Voice Conversation" />
-          <button
-            type="button"
-            onClick={onEndConversation}
-            className="p-1.5 rounded-full text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
-            title="Cancel & close voice mode"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <select
+              value={voiceLanguage}
+              onChange={(e) => onChangeVoiceLanguage(e.target.value)}
+              className="px-2 py-1 text-[11px] rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              title="Voice language"
+            >
+              {VOICE_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={onEndConversation}
+              className="p-1.5 rounded-full text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
+              title="Cancel & close voice mode"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Animated Audio Orb */}

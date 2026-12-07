@@ -275,6 +275,7 @@ export function ChatInterface() {
 
   const voiceOutput = useVoiceOutput({
     voiceName: preferences.voiceName,
+    language: preferences.voiceLanguage,
     rate: preferences.voiceRate,
     onSpeechEnd: () => {
       if (voiceModalOpen && !voiceMuted && voiceInput.supported) {
@@ -292,6 +293,7 @@ export function ChatInterface() {
 
   // Voice hooks
   const voiceInput = useVoiceInput({
+    language: preferences.voiceLanguage,
     onTranscript: (chunk) => {
       if (!voiceModalOpen) {
         setInput((prev) => (prev ? `${prev.trimEnd()} ${chunk}` : chunk));
@@ -494,6 +496,7 @@ export function ChatInterface() {
         model: currentModel?.id || preferences.selectedModel,
         routingMode: preferences.routingMode,
         voiceMode: voiceModalOpen,
+        voiceLanguage: preferences.voiceLanguage,
         temperature: preferences.temperature,
         customSystemPrompt: preferences.systemPrompt,
         autoFallback: preferences.autoFallback,
@@ -1523,9 +1526,17 @@ export function ChatInterface() {
         isThinking={isLoading}
         isSpeaking={Boolean(voiceOutput.speakingMessageId)}
         isPaused={voiceOutput.isPaused}
+        voiceLanguage={preferences.voiceLanguage}
         recognizedText={voiceInput.interimText || voiceLastUserText}
         aiResponseText={isLoading ? streamingContent : voiceLastAiText}
         voiceError={voiceInput.voiceError}
+        onChangeVoiceLanguage={(lang) => {
+          updatePreferences({ voiceLanguage: lang });
+          if (voiceInput.isRecording) {
+            voiceInput.abortRecording();
+            setTimeout(() => voiceInput.startRecording(false), 150);
+          }
+        }}
         onToggleMute={() => {
           const nextMuted = !voiceMuted;
           setVoiceMuted(nextMuted);

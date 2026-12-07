@@ -191,11 +191,15 @@ function scoreModelForTask(
 
   // Task suitability
   if (analysis.taskType === "simple" || analysis.complexity === "low") {
-    // Prioritize ultra-fast inference (Groq 20B/Qwen, Gemini Flash Lite) for 1s responses
+    // Prioritize ultra-fast inference (Groq 20B/Qwen, Gemini Flash Lite) for <1s responses
     if (model.provider === "groq") {
       score += 28;
     }
-    if (idLower.includes("20b") || idLower.includes("qwen3.8")) {
+    if (
+      idLower.endsWith("-20b") ||
+      idLower.includes("/gpt-oss-20b") ||
+      idLower.includes("qwen3.8-27b")
+    ) {
       score += 36;
     } else if (idLower.includes("lite") || idLower.includes("flash")) {
       score += 18;
