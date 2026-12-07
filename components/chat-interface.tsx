@@ -1535,9 +1535,25 @@ export function ChatInterface() {
             voiceInput.startRecording();
           }
         }}
-        onStopSpeaking={() => voiceOutput.stop()}
+        onStartListening={() => {
+          if (!voiceMuted && !isLoading) {
+            voiceOutput.stop();
+            voiceInput.startRecording();
+          }
+        }}
+        onStopSpeaking={() => {
+          voiceOutput.stop();
+          if (!voiceMuted && !isLoading && voiceInput.supported) {
+            voiceInput.startRecording();
+          }
+        }}
         onPauseResumeSpeaking={() => voiceOutput.pauseOrResume()}
-        onStopGeneration={() => stopGeneration()}
+        onStopGeneration={() => {
+          stopGeneration();
+          if (!voiceMuted && voiceInput.supported) {
+            setTimeout(() => voiceInput.startRecording(), 150);
+          }
+        }}
         onEndConversation={() => {
           voiceOutput.stop();
           voiceInput.stopRecording();

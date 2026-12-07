@@ -24,6 +24,7 @@ interface VoiceModalProps {
   aiResponseText: string;
   voiceError: string | null;
   onToggleMute: () => void;
+  onStartListening: () => void;
   onStopSpeaking: () => void;
   onPauseResumeSpeaking: () => void;
   onStopGeneration: () => void;
@@ -41,6 +42,7 @@ export function VoiceModal({
   aiResponseText,
   voiceError,
   onToggleMute,
+  onStartListening,
   onStopSpeaking,
   onPauseResumeSpeaking,
   onStopGeneration,
@@ -48,8 +50,9 @@ export function VoiceModal({
 }: VoiceModalProps) {
   if (!open) return null;
 
-  let statusLabel = "Ready";
+  let statusLabel = "Tap to Speak";
   let orbStyle = "from-slate-500/30 to-indigo-500/30";
+  const isIdle = !isMuted && !isThinking && !isSpeaking && !isListening;
 
   if (isMuted) {
     statusLabel = "Microphone Muted";
@@ -85,7 +88,17 @@ export function VoiceModal({
 
         {/* Animated Audio Orb */}
         <div className="px-6 py-8 flex flex-col items-center text-center space-y-5">
-          <div className="relative flex items-center justify-center">
+          <button
+            type="button"
+            onClick={() => {
+              if (isIdle) onStartListening();
+            }}
+            disabled={!isIdle}
+            className={`relative flex items-center justify-center focus:outline-none ${
+              isIdle ? "cursor-pointer hover:scale-105 transition-transform" : "cursor-default"
+            }`}
+            title={isIdle ? "Tap to speak" : statusLabel}
+          >
             <div
               className={`w-32 h-32 rounded-full bg-gradient-to-tr ${orbStyle} blur-xl absolute`}
             />
@@ -109,7 +122,7 @@ export function VoiceModal({
                 ))}
               </div>
             </div>
-          </div>
+          </button>
 
           <div>
             <p className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -148,6 +161,19 @@ export function VoiceModal({
 
         {/* Action Controls */}
         <div className="px-5 py-4 bg-slate-50 dark:bg-slate-900/60 border-t border-slate-200 dark:border-slate-800/80 flex flex-wrap items-center justify-center gap-2.5">
+          {/* Tap to Speak when idle */}
+          {isIdle && (
+            <button
+              type="button"
+              onClick={onStartListening}
+              className="px-4 py-2.5 rounded-full text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5 transition-colors shadow-sm"
+              title="Tap to speak"
+            >
+              <Mic className="h-4 w-4" />
+              <span>Tap to Speak</span>
+            </button>
+          )}
+
           {/* Mute / Unmute */}
           <button
             type="button"
