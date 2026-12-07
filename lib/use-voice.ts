@@ -38,7 +38,8 @@ export function useVoiceInput(options: {
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const sessionTokenRef = useRef(0);
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latestInterimRef = useRef("");
+  const latestTranscriptRef = useRef("");
+  const consumedUpToIndexRef = useRef(0);
   const onTranscriptRef = useRef(onTranscript);
   onTranscriptRef.current = onTranscript;
   const onFinalUtteranceRef = useRef(onFinalUtterance);
@@ -63,7 +64,8 @@ export function useVoiceInput(options: {
 
   const stopRecording = useCallback(() => {
     clearSilenceTimer();
-    latestInterimRef.current = "";
+    latestTranscriptRef.current = "";
+    consumedUpToIndexRef.current = 0;
     sessionTokenRef.current += 1;
     try {
       recognitionRef.current?.stop();
@@ -76,7 +78,8 @@ export function useVoiceInput(options: {
 
   const abortRecording = useCallback(() => {
     clearSilenceTimer();
-    latestInterimRef.current = "";
+    latestTranscriptRef.current = "";
+    consumedUpToIndexRef.current = 0;
     sessionTokenRef.current += 1;
     try {
       if (recognitionRef.current?.abort) {
@@ -107,54 +110,88 @@ export function useVoiceInput(options: {
     }
 
     try {
+      // Cleanly abort any prior instance before starting a fresh one
+      try {
+        recognitionRef.current?.abort?.();
+      } catch {
+        // ignore
+      }
+
       clearSilenceTimer();
-      latestInterimRef.current = "";
+      latestTranscriptRef.current = "";
+      consumedUpToIndexRef.current = 0;
       const token = ++sessionTokenRef.current;
       const rec = new SpeechRec();
       rec.continuous = continuous;
       rec.interimResults = true;
+
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
       rec.lang =
-        (typeof navigator !== "undefined" && navigator.language) || "en-IN";
+        tz === "Asia/Kolkata" || tz === "Asia/Calcutta"
+          ? "en-IN"
+          : (typeof navigator !== "undefined" && navigator.language) || "en-US";
+
+      const commitUtterance = (text: string, upToIndex: number) => {
+        const cleaned = text.replace(/\s+/g, " ").trim();
+        if (!cleaned) return;
+        clearSilenceTimer();
+        consumedUpToIndexRef.current = upToIndex;
+        latestTranscriptRef.current = "";
+        setInterimText("");
+        onTranscriptRef.current(cleaned);
+        onFinalUtteranceRef.current?.(cleaned);
+      };
 
       rec.onresult = (event) => {
         if (sessionTokenRef.current !== token) return;
+
+        const startIdx = Math.max(event.resultIndex, consumedUpToIndexRef.current);
         let finalChunk = "";
         let interimChunk = "";
-        for (let i = event.resultIndex; i < event.results.length; i++) {
+        let highestFinalIdx = startIdx;
+
+        for (let i = startIdx; i < event.results.length; i++) {
           const res = event.results[i];
+          const text = res[0]?.transcript || "";
           if (res.isFinal) {
-            finalChunk += res[0].transcript + " ";
+            finalChunk += text + " ";
+            highestFinalIdx = i + 1;
           } else {
-            interimChunk += res[0].transcript;
+            interimChunk += text + " ";
           }
         }
 
-        if (finalChunk.trim()) {
-          clearSilenceTimer();
-          latestInterimRef.current = "";
-          setInterimText("");
-          onTranscriptRef.current(finalChunk.trim());
-          onFinalUtteranceRef.current?.(finalChunk.trim());
+        const combinedFinal = finalChunk.replace(/\s+/g, " ").trim();
+        const combinedInterim = interimChunk.replace(/\s+/g, " ").trim();
+
+        if (combinedFinal) {
+          commitUtterance(
+            combinedInterim ? `${combinedFinal} ${combinedInterim}` : combinedFinal,
+            event.results.length,
+          );
           return;
         }
 
-        const cleanInterim = interimChunk.trim();
-        latestInterimRef.current = cleanInterim;
-        setInterimText(cleanInterim);
+        if (combinedInterim) {
+          latestTranscriptRef.current = combinedInterim;
+          setInterimText(combinedInterim);
 
-        // Fast 1.1s silence finalization for continuous voice-to-voice mode
-        if (cleanInterim && onFinalUtteranceRef.current) {
-          clearSilenceTimer();
-          silenceTimerRef.current = setTimeout(() => {
-            if (sessionTokenRef.current !== token) return;
-            const spoken = latestInterimRef.current.trim();
-            if (spoken) {
-              latestInterimRef.current = "";
-              setInterimText("");
-              onTranscriptRef.current(spoken);
-              onFinalUtteranceRef.current?.(spoken);
-            }
-          }, 1100);
+          if (onFinalUtteranceRef.current) {
+            clearSilenceTimer();
+            const targetIdx = event.results.length;
+            silenceTimerRef.current = setTimeout(() => {
+              if (sessionTokenRef.current !== token) return;
+              const spoken = latestTranscriptRef.current;
+              if (spoken) {
+                commitUtterance(spoken, targetIdx);
+              }
+            }, 900);
+          }
+        } else {
+          consumedUpToIndexRef.current = Math.max(
+            consumedUpToIndexRef.current,
+            highestFinalIdx,
+          );
         }
       };
 

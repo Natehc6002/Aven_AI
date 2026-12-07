@@ -320,7 +320,7 @@ export function ChatInterface() {
     ) {
       const timer = setTimeout(() => {
         voiceInput.startRecording(true);
-      }, 150);
+      }, 60);
       return () => clearTimeout(timer);
     }
   }, [
@@ -1498,9 +1498,6 @@ export function ChatInterface() {
                   setVoiceMuted(false);
                   setVoiceLastUserText("");
                   setVoiceLastAiText("");
-                  if (voiceInput.supported && !voiceInput.isRecording) {
-                    voiceInput.startRecording(true);
-                  }
                 }}
                 className="p-2 sm:p-2.5 rounded-xl text-sky-500 hover:bg-sky-500/15 transition-colors shrink-0"
                 title="Start voice-to-voice conversation"
