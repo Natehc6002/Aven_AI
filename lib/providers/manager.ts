@@ -158,6 +158,7 @@ export interface ExecuteStreamOptions {
   temperature: number;
   maxTokens?: number;
   autoFallback?: boolean;
+  voiceMode?: boolean;
   fallbackOrder?: ProviderId[];
   signal?: AbortSignal;
   onMeta?: (meta: StreamExecutionMeta) => void;
@@ -182,6 +183,7 @@ export async function executeChatStream(
     temperature,
     maxTokens = 4096,
     autoFallback = true,
+    voiceMode = false,
     fallbackOrder = DEFAULT_FALLBACK_ORDER,
     signal,
     onMeta,
@@ -244,6 +246,7 @@ export async function executeChatStream(
     freeMode,
     hasImages,
     autoFallback,
+    voiceMode,
     metrics: getProviderLatencyStats(),
     fallbackOrder,
   });

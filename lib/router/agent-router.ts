@@ -84,8 +84,10 @@ export function analyzeQuestion(options: {
 
   const needsWebResearch =
     !isPureTimeDateQuery &&
+    !isCoding &&
+    !requiresCalculation &&
     (/https?:\/\/[^\s]+/i.test(q) ||
-      /\b(latest|current|today|now|live|recent|news|headline|price|how much is|stock|bitcoin|btc|eth|solana|crypto|exchange rate|weather|temperature|forecast|who is|who won|winner|what happened|cricket|ipl|match|score|election|prime minister|president|ceo of|released|version of|search|look up|find online|article|articles|internet|real[- ]?time|2025|2026|yesterday|this week|this month|this year)\b/i.test(
+      /\b(latest|current|current affairs|today|now|live|recent|news|headline|headlines|price|how much is|stock|bitcoin|btc|eth|solana|crypto|exchange rate|weather|temperature|forecast|who is|who won|winner|what happened|what is happening|cricket|ipl|match|score|election|prime minister|president|ceo of|released|version of|search|look up|find online|article|articles|scrape|internet|real[- ]?time|2025|2026|yesterday|this week|this month|this year|tell me about)\b/i.test(
         lower,
       ));
 
@@ -179,6 +181,7 @@ function scoreModelForTask(
   model: ModelInfo,
   analysis: QuestionAnalysis,
   metricsMap: Map<ProviderId, ProviderReliabilityMetric>,
+  voiceMode = false,
 ): number {
   let score = 50;
 
@@ -189,14 +192,19 @@ function scoreModelForTask(
 
   const idLower = model.modelId.toLowerCase();
 
-  // Task suitability
-  if (analysis.taskType === "simple" || analysis.complexity === "low") {
-    // Prioritize ultra-fast direct-output models (Qwen 3.8 27B Groq = ~190ms)
+  // Task suitability — in voiceMode or low-complexity/research/definition, prioritize <500ms direct Groq models
+  if (
+    voiceMode ||
+    analysis.taskType === "simple" ||
+    analysis.taskType === "research" ||
+    analysis.taskType === "definition" ||
+    analysis.complexity === "low"
+  ) {
     if (model.provider === "groq") {
-      score += 30;
+      score += 32;
     }
     if (idLower.includes("qwen3.8-27b")) {
-      score += 45;
+      score += 50;
     } else if (idLower.includes("lite") || idLower.includes("flash")) {
       score += 24;
     } else if (idLower.endsWith("-20b") || idLower.includes("/gpt-oss-20b")) {
@@ -252,6 +260,7 @@ export function selectModelWithRouter(options: {
   freeMode: boolean;
   hasImages: boolean;
   autoFallback: boolean;
+  voiceMode?: boolean;
   metrics: ProviderReliabilityMetric[];
   fallbackOrder: ProviderId[];
 }): RoutingDecision | null {
@@ -264,6 +273,7 @@ export function selectModelWithRouter(options: {
     freeMode,
     hasImages,
     autoFallback,
+    voiceMode = false,
     metrics,
     fallbackOrder,
   } = options;
@@ -300,8 +310,8 @@ export function selectModelWithRouter(options: {
   // Score all eligible models for Auto mode (or fallback ranking for Preferred mode)
   const ranked = [...eligible].sort((a, b) => {
     const diff =
-      scoreModelForTask(b, analysis, metricsMap) -
-      scoreModelForTask(a, analysis, metricsMap);
+      scoreModelForTask(b, analysis, metricsMap, voiceMode) -
+      scoreModelForTask(a, analysis, metricsMap, voiceMode);
     if (diff !== 0) return diff;
     const idxA = fallbackOrder.indexOf(a.provider);
     const idxB = fallbackOrder.indexOf(b.provider);

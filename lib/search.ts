@@ -20,37 +20,69 @@ function stripHtml(html: string): string {
     html
       .replace(/<script[\s\S]*?<\/script>/gi, " ")
       .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
       .replace(/<[^>]+>/g, " ")
       .replace(/\s+/g, " ")
       .trim(),
   );
 }
 
-async function fetchDirectUrl(
+/**
+ * Fetch and scrape readable article/page text from a URL.
+ */
+async function scrapeWebPage(
   url: string,
   signal: AbortSignal,
+  maxChars = 2200,
 ): Promise<SearchResult | null> {
   try {
     const res = await fetch(url, {
-      headers: { "User-Agent": "AVEN-AI/1.0 (article-reader)" },
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 AVEN-AI/1.0",
+      },
       signal,
     });
     if (!res.ok) return null;
+    const contentType = res.headers.get("content-type") || "";
+    if (!contentType.includes("text/html") && !contentType.includes("text/plain")) {
+      return null;
+    }
+
     const html = await res.text();
     const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
     const title = titleMatch ? stripHtml(titleMatch[1]).slice(0, 120) : url;
-    const text = stripHtml(html).slice(0, 2500);
+
+    // Prefer <article> or <main> content if available, else <p> paragraphs
+    const articleMatch =
+      /<article[^>]*>([\s\S]*?)<\/article>/i.exec(html) ||
+      /<main[^>]*>([\s\S]*?)<\/main>/i.exec(html);
+    const targetHtml = articleMatch ? articleMatch[1] : html;
+
+    const paragraphs = [...targetHtml.matchAll(/<p[^>]*>([\s\S]*?)<\/p>/gi)]
+      .map((m) => stripHtml(m[1]))
+      .filter((p) => p.length > 40);
+
+    const text = (
+      paragraphs.length > 0 ? paragraphs.join(" ") : stripHtml(targetHtml)
+    ).slice(0, maxChars);
+
     if (!text) return null;
     return {
       title,
       url,
       snippet: text,
-      source: "Web Page",
+      source: new URL(url).hostname.replace(/^www\./, ""),
     };
   } catch {
     return null;
   }
 }
+
+const geoCache = new Map<
+  string,
+  { name: string; country?: string; latitude: number; longitude: number }
+>();
 
 async function fetchLiveWeather(
   query: string,
@@ -64,26 +96,30 @@ async function fetchLiveWeather(
   if (!city) return null;
 
   try {
-    const geoRes = await fetch(
-      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
-        city,
-      )}&count=1&language=en&format=json`,
-      { signal },
-    );
-    if (!geoRes.ok) return null;
-    const geo = (await geoRes.json()) as {
-      results?: Array<{
-        name: string;
-        country?: string;
-        latitude: number;
-        longitude: number;
-      }>;
-    };
-    const loc = geo.results?.[0];
-    if (!loc) return null;
+    let loc = geoCache.get(city.toLowerCase());
+    if (!loc) {
+      const geoRes = await fetch(
+        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+          city,
+        )}&count=1&language=en&format=json`,
+        { signal },
+      );
+      if (!geoRes.ok) return null;
+      const geo = (await geoRes.json()) as {
+        results?: Array<{
+          name: string;
+          country?: string;
+          latitude: number;
+          longitude: number;
+        }>;
+      };
+      loc = geo.results?.[0];
+      if (!loc) return null;
+      geoCache.set(city.toLowerCase(), loc);
+    }
 
     const wRes = await fetch(
-      `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code&timezone=auto`,
+      `https://api.open-meteo.com/v1/forecast?latitude=${loc.latitude}&longitude=${loc.longitude}&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m&timezone=auto`,
       { signal },
     );
     if (!wRes.ok) return null;
@@ -108,15 +144,61 @@ async function fetchLiveWeather(
   }
 }
 
+async function fetchLiveCrypto(
+  query: string,
+  signal: AbortSignal,
+): Promise<SearchResult | null> {
+  try {
+    const res = await fetch(
+      "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana,dogecoin,ripple&vs_currencies=usd,inr",
+      { signal },
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as Record<
+      string,
+      { usd?: number; inr?: number }
+    >;
+    const lower = query.toLowerCase();
+    const lines: string[] = [];
+    for (const [coin, vals] of Object.entries(data)) {
+      if (
+        lower.includes(coin) ||
+        (coin === "bitcoin" && lower.includes("btc")) ||
+        (coin === "ethereum" && lower.includes("eth")) ||
+        (coin === "solana" && lower.includes("sol")) ||
+        lower.includes("crypto")
+      ) {
+        lines.push(
+          `${coin.toUpperCase()}: $${vals.usd?.toLocaleString() ?? "?"} USD / ₹${vals.inr?.toLocaleString() ?? "?"} INR`,
+        );
+      }
+    }
+    if (lines.length === 0) return null;
+    return {
+      title: "Live Cryptocurrency Prices (CoinGecko)",
+      url: "https://www.coingecko.com/",
+      snippet: lines.join(" | "),
+      source: "CoinGecko Live",
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function fetchGoogleNews(
   query: string,
   maxResults: number,
   signal: AbortSignal,
 ): Promise<SearchResult[]> {
   try {
-    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(
+    const q = /\b(current affairs|top news|headlines|today'?s news)\b/i.test(
       query,
-    )}&hl=en-US&gl=US&ceid=US:en`;
+    )
+      ? "world OR India news today"
+      : query;
+    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(
+      q,
+    )}&hl=en-IN&gl=IN&ceid=IN:en`;
     const res = await fetch(url, {
       headers: { "User-Agent": "AVEN-AI/1.0" },
       signal,
@@ -185,7 +267,7 @@ async function fetchWikipediaExtracts(
     if (hits.length === 0) return [];
 
     const pageIds = hits.map((h) => h.pageid).join("|");
-    const extUrl = `https://en.wikipedia.org/w/api.php?action=query&prop=extracts&exintro=true&explaintext=true&pageids=${pageIds}&format=json`;
+    const extUrl = `https://en.wikipedia.org/w/api.php?action=query&prop=extracts&exchars=1200&explaintext=true&pageids=${pageIds}&format=json`;
     const eRes = await fetch(extUrl, {
       headers: { "User-Agent": "AVEN-AI/1.0" },
       signal,
@@ -201,7 +283,7 @@ async function fetchWikipediaExtracts(
       return {
         title: h.title,
         url: `https://en.wikipedia.org/wiki/${encodeURIComponent(h.title.replace(/ /g, "_"))}`,
-        snippet: (extract || stripHtml(h.snippet)).slice(0, 600),
+        snippet: (extract || stripHtml(h.snippet)).slice(0, 900),
         source: "Wikipedia",
       };
     });
@@ -210,7 +292,7 @@ async function fetchWikipediaExtracts(
   }
 }
 
-async function fetchHackerNews(
+async function fetchHackerNewsAndScrape(
   query: string,
   maxResults: number,
   signal: AbortSignal,
@@ -226,82 +308,47 @@ async function fetchHackerNews(
     const data = (await res.json()) as {
       hits?: Array<{ title?: string; url?: string; objectID?: string; created_at?: string }>;
     };
-    return (data.hits || [])
-      .filter((h) => h.title)
-      .map((h) => ({
-        title: h.title!,
-        url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`,
-        snippet: `Tech article (${h.created_at?.slice(0, 10) || "recent"})`,
-        source: "Hacker News",
-      }));
+    const hits = (data.hits || []).filter((h) => h.title);
+    const topUrl = hits.find((h) => h.url)?.url;
+    const scraped = topUrl ? await scrapeWebPage(topUrl, signal, 1200) : null;
+
+    const results: SearchResult[] = hits.map((h) => ({
+      title: h.title!,
+      url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`,
+      snippet:
+        scraped && h.url === topUrl
+          ? scraped.snippet
+          : `Article (${h.created_at?.slice(0, 10) || "recent"})`,
+      source: "Hacker News",
+    }));
+    return results;
   } catch {
     return [];
   }
 }
 
-async function fetchLiveCrypto(
-  query: string,
-  signal: AbortSignal,
-): Promise<SearchResult | null> {
-  try {
-    const res = await fetch(
-      "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana,dogecoin,ripple&vs_currencies=usd,inr",
-      { signal },
-    );
-    if (!res.ok) return null;
-    const data = (await res.json()) as Record<
-      string,
-      { usd?: number; inr?: number }
-    >;
-    const lower = query.toLowerCase();
-    const lines: string[] = [];
-    for (const [coin, vals] of Object.entries(data)) {
-      if (
-        lower.includes(coin) ||
-        (coin === "bitcoin" && lower.includes("btc")) ||
-        (coin === "ethereum" && lower.includes("eth")) ||
-        (coin === "solana" && lower.includes("sol")) ||
-        lower.includes("crypto")
-      ) {
-        lines.push(
-          `${coin.toUpperCase()}: $${vals.usd?.toLocaleString() ?? "?"} USD / ₹${vals.inr?.toLocaleString() ?? "?"} INR`,
-        );
-      }
-    }
-    if (lines.length === 0) return null;
-    return {
-      title: "Live Cryptocurrency Prices (CoinGecko)",
-      url: "https://www.coingecko.com/",
-      snippet: lines.join(" | "),
-      source: "CoinGecko Live",
-    };
-  } catch {
-    return null;
-  }
-}
-
 /**
- * Perform live internet research across web search APIs, direct URLs,
- * Open-Meteo live weather, CoinGecko crypto, Google News RSS, Wikipedia extracts, and Hacker News.
+ * Perform fast live internet research & article scraping within a tight timeout budget.
  */
 export async function performWebResearch(
   query: string,
   maxResults = 4,
+  timeoutMs = 1500,
 ): Promise<{ results: SearchResult[]; provider: string }> {
   const cleanQuery = query.trim().slice(0, 260);
   if (!cleanQuery) return { results: [], provider: "none" };
 
   const apiKey = process.env.WEB_SEARCH_API_KEY?.trim();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2800);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    // 0. Direct URL extraction if user provided a link
+    // 0. Direct URL scraping if user pasted a link
     const urlMatch = /https?:\/\/[^\s)>\]]+/i.exec(cleanQuery);
     if (urlMatch) {
-      const page = await fetchDirectUrl(urlMatch[0], controller.signal);
+      const page = await scrapeWebPage(urlMatch[0], controller.signal);
       if (page) {
-        return { results: [page], provider: "Direct URL" };
+        return { results: [page], provider: "Direct URL Scrape" };
       }
     }
 
@@ -357,7 +404,7 @@ export async function performWebResearch(
       }
     }
 
-    // 2. Zero-key live internet sources
+    // 2. Fast specialized live endpoints first (~250ms)
     const isWeather = /\b(weather|temperature|forecast)\b/i.test(cleanQuery);
     if (isWeather) {
       const weatherRes = await fetchLiveWeather(cleanQuery, controller.signal);
@@ -376,15 +423,18 @@ export async function performWebResearch(
       }
     }
 
+    // 3. Parallel live web/news/wiki/article scraping
     const isTech =
       /\b(ai|llm|next\.?js|react|python|javascript|typescript|software|github|open source|tech|release|version)\b/i.test(
         cleanQuery,
       );
 
     const settled = await Promise.allSettled([
-      fetchGoogleNews(cleanQuery, 3, controller.signal),
+      fetchGoogleNews(cleanQuery, 4, controller.signal),
       fetchWikipediaExtracts(cleanQuery, 2, controller.signal),
-      isTech ? fetchHackerNews(cleanQuery, 2, controller.signal) : Promise.resolve([]),
+      isTech
+        ? fetchHackerNewsAndScrape(cleanQuery, 2, controller.signal)
+        : Promise.resolve([]),
     ]);
 
     const combined: SearchResult[] = [];
@@ -396,7 +446,7 @@ export async function performWebResearch(
 
     return {
       results: combined.slice(0, maxResults + 2),
-      provider: combined.length > 0 ? "Live Web (News/Wiki)" : "none",
+      provider: combined.length > 0 ? "Live Web (News/Wiki/Articles)" : "none",
     };
   } catch {
     return { results: [], provider: "none" };

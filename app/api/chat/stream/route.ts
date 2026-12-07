@@ -52,9 +52,12 @@ export async function POST(req: Request) {
         ? Math.min(contextWindow, 50)
         : 20;
 
-    // Fetch relevant knowledge & session document RAG in parallel
+    // Fetch relevant knowledge (skip in voiceMode unless explicitly asked) & session document RAG in parallel
+    const shouldLoadKnowledge =
+      !voiceMode || /\b(knowledge|n8n|mermaid|workflow)\b/i.test(userText);
+
     const [knowledge, retrievedRag] = await Promise.all([
-      getRelevantKnowledge(userText),
+      shouldLoadKnowledge ? getRelevantKnowledge(userText) : Promise.resolve(""),
       typeof sessionId === "string" && sessionId
         ? retrieveRelevantChunks(sessionId, userText || "summary")
         : Promise.resolve(""),
@@ -71,10 +74,10 @@ export async function POST(req: Request) {
       hasDocuments,
     });
 
-    // Only perform web research when the question requires current/external facts
+    // Perform live web research & scraping (2.8s budget for reliable external fetches)
     const searchOutcome =
       analysis.needsWebResearch && !hasDocuments && userText
-        ? await performWebResearch(userText, 4)
+        ? await performWebResearch(userText, 4, voiceMode ? 2800 : 3200)
         : { results: [], provider: "none" };
 
     const searchContext = formatSearchContext(searchOutcome.results);
@@ -152,6 +155,7 @@ export async function POST(req: Request) {
             temperature: selectedTemperature,
             maxTokens: voiceMode ? 800 : 4096,
             autoFallback: validMode === "manual" ? false : Boolean(autoFallback),
+            voiceMode: Boolean(voiceMode),
             signal: req.signal,
             onMeta: (meta) => {
               if (!req.signal.aborted) {
