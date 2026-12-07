@@ -3,9 +3,7 @@ export type BuiltinProviderId =
   | "openrouter"
   | "groq"
   | "mistral"
-  | "nvidia"
-  | "mimo"
-  | "cloudflare";
+  | "nvidia";
 
 export type ProviderId = BuiltinProviderId | `custom:${string}`;
 

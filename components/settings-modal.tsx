@@ -116,10 +116,6 @@ export function SettingsModal({
             enabled: options?.enabled,
             apiKey: keyVal !== undefined && keyVal.trim() ? keyVal : undefined,
             baseUrl: baseVal !== undefined ? baseVal : undefined,
-            accountId:
-              providerId === "cloudflare" && accountIdInput.trim()
-                ? accountIdInput.trim()
-                : undefined,
           }),
         });
         if (keyVal?.trim()) {
@@ -431,40 +427,7 @@ export function SettingsModal({
                             </button>
                           </div>
 
-                          {(p.id === "mimo" || p.id === "cloudflare") && (
-                            <div className="sm:col-span-3">
-                              {p.id === "mimo" ? (
-                                <input
-                                  type="text"
-                                  value={baseUrlInputs[p.id] ?? p.baseUrl ?? ""}
-                                  onChange={(e) =>
-                                    setBaseUrlInputs((prev) => ({
-                                      ...prev,
-                                      [p.id]: e.target.value,
-                                    }))
-                                  }
-                                  placeholder="MiMo Base URL"
-                                  className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-                                />
-                              ) : (
-                                <input
-                                  type="text"
-                                  value={accountIdInput || p.accountId || ""}
-                                  onChange={(e) => setAccountIdInput(e.target.value)}
-                                  placeholder="Cloudflare Account ID"
-                                  className="w-full px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
-                                />
-                              )}
-                            </div>
-                          )}
-
-                          <div
-                            className={`${
-                              p.id === "mimo" || p.id === "cloudflare"
-                                ? "sm:col-span-2"
-                                : "sm:col-span-5"
-                            } flex items-center gap-1.5 justify-end`}
-                          >
+                          <div className="sm:col-span-5 flex items-center gap-1.5 justify-end">
                             <button
                               type="button"
                               disabled={savingId === p.id}

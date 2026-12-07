@@ -34,6 +34,15 @@ export function mapHttpProviderError(
     };
   }
 
+  if (status === 402) {
+    return {
+      status: 402,
+      message: `${providerName} requires an active billing plan or credits (402).`,
+      retryable: true,
+      retryAfterMs: 3600_000,
+    };
+  }
+
   if (status === 429) {
     return {
       status: 429,

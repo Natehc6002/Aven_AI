@@ -85,23 +85,6 @@ export const BUILTIN_PROVIDERS: ProviderMeta[] = [
     requiresPaymentDetails: false,
     docsUrl: "https://docs.api.nvidia.com/",
   },
-  {
-    id: "mimo",
-    name: "Xiaomi MiMo",
-    envKey: "MIMO_API_KEY",
-    defaultBaseUrl: "https://api.xiaomimimo.com/v1",
-    pricingNote: "Free / token-plan tier (configurable base URL)",
-    requiresPaymentDetails: false,
-    docsUrl: "https://mimo.mi.com/docs/",
-  },
-  {
-    id: "cloudflare",
-    name: "Cloudflare Workers AI",
-    envKey: "CLOUDFLARE_API_TOKEN",
-    pricingNote: "Free daily Neurons allocation (requires Account ID)",
-    requiresPaymentDetails: false,
-    docsUrl: "https://developers.cloudflare.com/workers-ai/",
-  },
 ];
 
 let cachedSecret: Buffer | null = null;
@@ -269,27 +252,7 @@ export async function getProviderBaseUrl(
   const builtinId = providerId as BuiltinProviderId;
   const stored = config.providers[builtinId];
   if (stored?.baseUrl?.trim()) return stored.baseUrl.trim();
-  if (builtinId === "mimo" && process.env.MIMO_API_BASE_URL?.trim()) {
-    return process.env.MIMO_API_BASE_URL.trim();
-  }
-  if (builtinId === "cloudflare") {
-    const accountId =
-      stored?.accountId?.trim() || process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
-    if (accountId) {
-      return `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1`;
-    }
-    return undefined;
-  }
   return BUILTIN_PROVIDERS.find((p) => p.id === builtinId)?.defaultBaseUrl;
-}
-
-export async function getCloudflareAccountId(): Promise<string | undefined> {
-  const config = await loadStoredConfig();
-  return (
-    config.providers.cloudflare?.accountId?.trim() ||
-    process.env.CLOUDFLARE_ACCOUNT_ID?.trim() ||
-    undefined
-  );
 }
 
 export async function isProviderEnabled(providerId: ProviderId): Promise<boolean> {
@@ -312,12 +275,7 @@ export async function isProviderEnabled(providerId: ProviderId): Promise<boolean
   if (typeof stored?.enabled === "boolean") {
     return stored.enabled;
   }
-  // Enabled by default if a key is configured
   const keys = await getProviderKeys(providerId);
-  if (builtinId === "cloudflare") {
-    const acct = await getCloudflareAccountId();
-    return keys.length > 0 && Boolean(acct);
-  }
   return keys.length > 0;
 }
 
@@ -469,19 +427,16 @@ export async function getAllProviderStatuses(
     const keys = await getProviderKeys(meta.id);
     const enabled = await isProviderEnabled(meta.id);
     const baseUrl = await getProviderBaseUrl(meta.id);
-    const accountId =
-      meta.id === "cloudflare" ? await getCloudflareAccountId() : undefined;
     const cd = cooldowns?.get(meta.id);
 
     statuses.push({
       id: meta.id,
       name: meta.name,
-      hasKey: keys.length > 0 && (meta.id !== "cloudflare" || Boolean(accountId)),
+      hasKey: keys.length > 0,
       maskedKeys: keys.map(maskApiKey),
       keyCount: keys.length,
       enabled,
       baseUrl,
-      accountId,
       pricingNote: meta.pricingNote,
       requiresPaymentDetails: meta.requiresPaymentDetails,
       docsUrl: meta.docsUrl,

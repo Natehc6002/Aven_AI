@@ -71,10 +71,7 @@ export async function POST(req: Request) {
       return NextResponse.json(
         {
           ok: false,
-          message:
-            providerId === "cloudflare"
-              ? "Cloudflare Account ID and API Token are both required."
-              : "Base URL is required for this provider.",
+          message: "Base URL is required for this provider.",
         },
         { status: 400 },
       );
@@ -120,11 +117,7 @@ export async function POST(req: Request) {
         const testModel =
           (typeof body.modelId === "string" && body.modelId.trim()) ||
           custom?.modelId ||
-          (providerId === "mimo"
-            ? "mimo-v2-flash"
-            : providerId === "cloudflare"
-              ? "@cf/meta/llama-3.1-8b-instruct"
-              : "gpt-4o-mini");
+          "gpt-4o-mini";
 
         const chatRes = await fetch(`${cleanBase}/chat/completions`, {
           method: "POST",

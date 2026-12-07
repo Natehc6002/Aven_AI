@@ -95,10 +95,8 @@ const DEFAULT_FALLBACK_ORDER: ProviderId[] = [
   "gemini",
   "openrouter",
   "groq",
-  "mistral",
   "nvidia",
-  "mimo",
-  "cloudflare",
+  "mistral",
 ];
 
 function getAdapterForProvider(
@@ -429,7 +427,7 @@ export async function executeChatStream(
           }
         }
 
-        if (typedErr.status === 429 || typedErr.status === 503) {
+        if (typedErr.status === 429 || typedErr.status === 503 || typedErr.status === 402) {
           const cooldownMs = typedErr.retryAfterMs ?? 20_000;
           providerCooldowns.set(candidate.provider, {
             until: Date.now() + cooldownMs,
