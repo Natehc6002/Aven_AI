@@ -5,13 +5,15 @@ export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash";
 export interface MappedGeminiError {
   status: number;
   message: string;
+  retryable: boolean;
+  retryAfterMs?: number;
 }
 
 /**
- * Create a server-side GoogleGenAI client using GEMINI_API_KEY.
+ * Create a server-side GoogleGenAI client using GEMINI_API_KEY (or an explicit key).
  */
-export function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+export function getGeminiClient(overrideApiKey?: string): GoogleGenAI | null {
+  const apiKey = (overrideApiKey ?? process.env.GEMINI_API_KEY)?.trim();
   if (!apiKey) {
     return null;
   }
@@ -19,7 +21,8 @@ export function getGeminiClient(): GoogleGenAI | null {
 }
 
 /**
- * Map Gemini SDK / HTTP / network errors to clear, user-friendly messages.
+ * Map Gemini SDK / HTTP / network errors to clear, user-friendly messages
+ * and classify whether automatic fallback/retry is appropriate.
  */
 export function mapGeminiError(error: unknown): MappedGeminiError {
   const rawMessage =
@@ -50,7 +53,8 @@ export function mapGeminiError(error: unknown): MappedGeminiError {
     return {
       status: 401,
       message:
-        "Invalid or unauthorized Gemini API key. Please check GEMINI_API_KEY in .env.local.",
+        "Invalid or unauthorized Gemini API key. Please check GEMINI_API_KEY in your environment or Settings.",
+      retryable: false,
     };
   }
 
@@ -64,7 +68,32 @@ export function mapGeminiError(error: unknown): MappedGeminiError {
     return {
       status: 429,
       message:
-        "Gemini API quota or rate limit exceeded. Please wait a moment and try again.",
+        "Gemini API rate limit or quota exceeded. Please wait a moment or switch to another provider.",
+      retryable: true,
+    };
+  }
+
+  if (
+    statusFromErr === 503 ||
+    lower.includes("503") ||
+    lower.includes("service unavailable") ||
+    lower.includes("overloaded") ||
+    lower.includes("high demand") ||
+    lower.includes("unavailable")
+  ) {
+    return {
+      status: 503,
+      message:
+        "Google Gemini is temporarily unavailable (503). Please retry or use automatic fallback.",
+      retryable: true,
+    };
+  }
+
+  if (statusFromErr === 502 || lower.includes("bad gateway")) {
+    return {
+      status: 502,
+      message: "Bad gateway from Google Gemini API. Please retry.",
+      retryable: true,
     };
   }
 
@@ -72,12 +101,40 @@ export function mapGeminiError(error: unknown): MappedGeminiError {
     statusFromErr === 404 ||
     lower.includes("not_found") ||
     (lower.includes("model") &&
-      (lower.includes("not found") || lower.includes("not supported")))
+      (lower.includes("not found") ||
+        lower.includes("not supported") ||
+        lower.includes("no longer available")))
+  ) {
+    return {
+      status: 404,
+      message:
+        "The selected Gemini model is unavailable or deprecated. Please select another model.",
+      retryable: true,
+    };
+  }
+
+  if (
+    statusFromErr === 400 ||
+    lower.includes("invalid_argument") ||
+    lower.includes("bad request")
   ) {
     return {
       status: 400,
-      message:
-        "The selected Gemini model is unsupported or unavailable. Please switch to another Gemini model.",
+      message: "Invalid request sent to Gemini API. Please check your input.",
+      retryable: false,
+    };
+  }
+
+  if (
+    lower.includes("timeout") ||
+    lower.includes("timed out") ||
+    lower.includes("etimedout") ||
+    lower.includes("aborted")
+  ) {
+    return {
+      status: 504,
+      message: "Request to Google Gemini timed out.",
+      retryable: true,
     };
   }
 
@@ -85,13 +142,13 @@ export function mapGeminiError(error: unknown): MappedGeminiError {
     lower.includes("fetch failed") ||
     lower.includes("econnrefused") ||
     lower.includes("enotfound") ||
-    lower.includes("etimedout") ||
     lower.includes("network")
   ) {
     return {
       status: 503,
       message:
-        "Network error while connecting to Google Gemini API. Please check your internet connection and try again.",
+        "Network error while connecting to Google Gemini API. Please check your internet connection.",
+      retryable: true,
     };
   }
 
@@ -101,5 +158,6 @@ export function mapGeminiError(error: unknown): MappedGeminiError {
       rawMessage && rawMessage !== "Unknown error"
         ? `Gemini API error: ${rawMessage}`
         : "Failed to generate a response from Gemini.",
+    retryable: statusFromErr ? statusFromErr >= 500 : true,
   };
 }

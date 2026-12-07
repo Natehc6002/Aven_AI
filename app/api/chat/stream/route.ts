@@ -1,43 +1,14 @@
-import { promises as fs } from "fs";
-import path from "path";
 import type { Content } from "@google/genai";
 import {
   DEFAULT_GEMINI_MODEL,
   getGeminiClient,
   mapGeminiError,
 } from "@/lib/gemini";
+import { buildSystemInstruction, getKnowledge } from "@/lib/knowledge";
 
 /**
- * Streaming Chat API Route
- *
- * This endpoint handles chat messages with streaming responses:
- * 1. Reading knowledge from content folder
- * 2. Sending the context + user message to Google Gemini API
- * 3. Streaming the AI-generated response as SSE chunks
+ * Streaming Chat API Route (SSE)
  */
-
-async function getKnowledge(): Promise<string> {
-  try {
-    const contentDir = path.join(process.cwd(), "content");
-    const files = await fs.readdir(contentDir);
-
-    let knowledge = "";
-
-    for (const file of files) {
-      if (file.endsWith(".md") || file.endsWith(".txt")) {
-        const filePath = path.join(contentDir, file);
-        const content = await fs.readFile(filePath, "utf-8");
-        knowledge += `\n--- ${file} ---\n${content}\n`;
-      }
-    }
-
-    return knowledge || "No knowledge files found.";
-  } catch (error) {
-    console.error("Error reading knowledge files:", error);
-    return "Knowledge base unavailable.";
-  }
-}
-
 export async function POST(req: Request) {
   try {
     const {
@@ -57,7 +28,6 @@ export async function POST(req: Request) {
 
     const ai = getGeminiClient();
     if (!ai) {
-      console.error("GEMINI_API_KEY not configured");
       return new Response(
         JSON.stringify({
           error:
@@ -79,24 +49,10 @@ export async function POST(req: Request) {
       typeof temperature === "number" ? temperature : 0.7;
 
     const knowledge = await getKnowledge();
-
-    const customPromptSection =
-      customSystemPrompt && customSystemPrompt.trim()
-        ? `\n\nADDITIONAL INSTRUCTIONS FROM USER:\n${customSystemPrompt.trim()}`
-        : "";
-
-    const systemInstruction = `You are a helpful and knowledgeable AI assistant. Your responses should be based on the following knowledge base. Be concise, friendly, and accurate.
-
-KNOWLEDGE BASE:
-${knowledge}
-
-INSTRUCTIONS:
-- Prioritize the knowledge base above when the user's question relates to those topics
-- For questions outside the knowledge base, answer helpfully and accurately using your general knowledge
-- Be concise and clear (aim for 2-4 sentences unless more detail is needed)
-- Be friendly and professional in tone
-- Format responses nicely with markdown when helpful
-- You have access to the conversation history - use it to maintain context${customPromptSection}`;
+    const systemInstruction = buildSystemInstruction({
+      knowledge,
+      customSystemPrompt,
+    });
 
     // Build Gemini contents array with conversation history (limit to last 20 messages)
     const contents: Content[] = [];
@@ -110,7 +66,6 @@ INSTRUCTIONS:
           msg.content.trim()
         ) {
           const geminiRole = msg.role === "assistant" ? "model" : "user";
-          // Ensure conversation starts with a user turn (skip leading welcome message)
           if (contents.length === 0 && geminiRole !== "user") {
             continue;
           }
@@ -122,7 +77,6 @@ INSTRUCTIONS:
       }
     }
 
-    // Add current message if not already the last user turn in history
     const lastContent = contents[contents.length - 1];
     const lastText = lastContent?.parts?.[0]?.text;
     if (
@@ -147,6 +101,7 @@ INSTRUCTIONS:
           systemInstruction,
           temperature: selectedTemperature,
           maxOutputTokens: 4096,
+          abortSignal: req.signal,
         },
       });
     } catch (error) {
@@ -165,6 +120,7 @@ INSTRUCTIONS:
         let hasText = false;
         try {
           for await (const chunk of responseStream) {
+            if (req.signal.aborted) break;
             const text = chunk.text;
             if (text) {
               hasText = true;
@@ -174,7 +130,7 @@ INSTRUCTIONS:
             }
           }
 
-          if (!hasText) {
+          if (!hasText && !req.signal.aborted) {
             controller.enqueue(
               encoder.encode(
                 `data: ${JSON.stringify({
@@ -185,18 +141,23 @@ INSTRUCTIONS:
             );
           }
 
-          controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+          if (!req.signal.aborted) {
+            controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+          }
           controller.close();
         } catch (streamError) {
+          if (req.signal.aborted) {
+            controller.close();
+            return;
+          }
           const mapped = mapGeminiError(streamError);
           console.error("Gemini streaming error:", mapped.message);
           controller.enqueue(
             encoder.encode(
               `data: ${JSON.stringify({
-                error:
-                  hasText
-                    ? `Response stream interrupted: ${mapped.message}`
-                    : mapped.message,
+                error: hasText
+                  ? `Response stream interrupted: ${mapped.message}`
+                  : mapped.message,
               })}\n\n`,
             ),
           );
@@ -215,7 +176,7 @@ INSTRUCTIONS:
     });
   } catch (error) {
     const mapped = mapGeminiError(error);
-    console.error("Chat API error:", error);
+    console.error("Chat API error:", mapped.status, mapped.message);
     return new Response(JSON.stringify({ error: mapped.message }), {
       status: mapped.status,
       headers: { "Content-Type": "application/json" },
