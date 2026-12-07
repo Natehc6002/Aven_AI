@@ -257,30 +257,6 @@ const STATIC_MODELS: Array<Omit<ModelInfo, "available" | "unavailableReason">> =
     contextWindow: 128000,
     capabilities: { streaming: true, vision: false, toolCalling: false },
   },
-
-  // xAI Grok (Optional — Paid)
-  {
-    id: "xai:grok-3-mini",
-    modelId: "grok-3-mini",
-    displayName: "Grok 3 Mini",
-    provider: "xai",
-    providerName: "xAI Grok",
-    pricing: "paid",
-    pricingNote: "Paid API (blocked in Free Mode)",
-    contextWindow: 131072,
-    capabilities: { streaming: true, vision: false, toolCalling: true },
-  },
-  {
-    id: "xai:grok-3",
-    modelId: "grok-3",
-    displayName: "Grok 3",
-    provider: "xai",
-    providerName: "xAI Grok",
-    pricing: "paid",
-    pricingNote: "Paid API (blocked in Free Mode)",
-    contextWindow: 131072,
-    capabilities: { streaming: true, vision: true, toolCalling: true },
-  },
 ];
 
 let openRouterCache: {

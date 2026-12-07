@@ -102,15 +102,6 @@ export const BUILTIN_PROVIDERS: ProviderMeta[] = [
     requiresPaymentDetails: false,
     docsUrl: "https://developers.cloudflare.com/workers-ai/",
   },
-  {
-    id: "xai",
-    name: "xAI Grok (Optional)",
-    envKey: "XAI_API_KEY",
-    defaultBaseUrl: "https://api.xai.com/v1",
-    pricingNote: "Paid / promotional credits (requires billing or promo credit)",
-    requiresPaymentDetails: true,
-    docsUrl: "https://docs.x.ai/",
-  },
 ];
 
 let cachedSecret: Buffer | null = null;

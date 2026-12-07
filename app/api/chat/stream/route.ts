@@ -5,15 +5,18 @@ import type {
   ImageAttachmentInput,
 } from "@/lib/providers/types";
 import { retrieveRelevantChunks } from "@/lib/rag";
+import { analyzeQuestion, type RoutingMode } from "@/lib/router/agent-router";
+import { formatSearchContext, performWebResearch } from "@/lib/search";
 
 /**
- * Streaming Chat API Route (SSE) — Multi-Provider + Automatic Fallback + Latency Metrics
+ * Streaming Chat API Route (SSE) — Intelligent Router + Web Research + RAG + Verification
  */
 export async function POST(req: Request) {
   try {
     const {
       message,
       model,
+      routingMode = "auto",
       temperature,
       customSystemPrompt,
       messages: conversationHistory,
@@ -38,6 +41,9 @@ export async function POST(req: Request) {
     }
 
     const userText = typeof message === "string" ? message.trim() : "";
+    const attachedImages: ImageAttachmentInput[] | undefined =
+      Array.isArray(images) && images.length > 0 ? images : undefined;
+
     const selectedTemperature =
       typeof temperature === "number" ? temperature : 0.7;
     const maxHistory =
@@ -45,12 +51,33 @@ export async function POST(req: Request) {
         ? Math.min(contextWindow, 50)
         : 20;
 
+    // Fetch knowledge base & session document RAG in parallel
     const [knowledge, retrievedRag] = await Promise.all([
       getKnowledge(),
       typeof sessionId === "string" && sessionId
         ? retrieveRelevantChunks(sessionId, userText || "summary")
         : Promise.resolve(""),
     ]);
+
+    const hasDocuments = Boolean(
+      retrievedRag.trim() ||
+        (typeof ragContext === "string" && ragContext.trim()),
+    );
+
+    const analysis = analyzeQuestion({
+      text: userText,
+      hasImages: Boolean(attachedImages?.length),
+      hasDocuments,
+    });
+
+    // Only perform web research when the question requires current/external facts
+    const searchOutcome =
+      analysis.needsWebResearch && !hasDocuments && userText
+        ? await performWebResearch(userText, 4)
+        : { results: [], provider: "none" };
+
+    const searchContext = formatSearchContext(searchOutcome.results);
+    const webSearchUsed = searchOutcome.results.length > 0;
 
     const combinedRag = [
       typeof ragContext === "string" ? ragContext : "",
@@ -63,6 +90,8 @@ export async function POST(req: Request) {
       knowledge,
       customSystemPrompt,
       ragContext: combinedRag || undefined,
+      searchContext: searchContext || undefined,
+      formattingGuidance: analysis.formattingGuidance,
     });
 
     const formattedMessages: ChatMessageInput[] = [];
@@ -86,9 +115,6 @@ export async function POST(req: Request) {
       }
     }
 
-    const attachedImages: ImageAttachmentInput[] | undefined =
-      Array.isArray(images) && images.length > 0 ? images : undefined;
-
     const lastMsg = formattedMessages[formattedMessages.length - 1];
     if (!lastMsg || lastMsg.role !== "user" || lastMsg.content !== userText) {
       formattedMessages.push({
@@ -100,6 +126,11 @@ export async function POST(req: Request) {
       lastMsg.images = attachedImages;
     }
 
+    const validMode: RoutingMode =
+      routingMode === "manual" || routingMode === "preferred"
+        ? routingMode
+        : "auto";
+
     const encoder = new TextEncoder();
 
     const readable = new ReadableStream({
@@ -107,11 +138,15 @@ export async function POST(req: Request) {
         try {
           const result = await executeChatStream({
             requestedModel: typeof model === "string" ? model : undefined,
+            routingMode: validMode,
+            analysis,
+            webSearchUsed,
+            hasDocuments,
             messages: formattedMessages,
             systemInstruction,
             temperature: selectedTemperature,
             maxTokens: 4096,
-            autoFallback: Boolean(autoFallback),
+            autoFallback: validMode === "manual" ? false : Boolean(autoFallback),
             signal: req.signal,
             onMeta: (meta) => {
               if (!req.signal.aborted) {
@@ -141,6 +176,8 @@ export async function POST(req: Request) {
                   firstTokenMs: result.firstTokenMs,
                   totalMs: result.totalMs,
                   tokensPerSecond: result.tokensPerSecond,
+                  verification: result.verification,
+                  sources: searchOutcome.results,
                 })}\n\n`,
               ),
             );

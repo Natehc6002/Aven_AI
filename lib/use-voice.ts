@@ -27,14 +27,18 @@ interface SpeechRecognitionLike {
 
 export function useVoiceInput(options: {
   onTranscript: (text: string) => void;
+  onFinalUtterance?: (text: string) => void;
 }) {
-  const { onTranscript } = options;
+  const { onTranscript, onFinalUtterance } = options;
   const [supported, setSupported] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
+  const [interimText, setInterimText] = useState("");
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const onTranscriptRef = useRef(onTranscript);
   onTranscriptRef.current = onTranscript;
+  const onFinalUtteranceRef = useRef(onFinalUtterance);
+  onFinalUtteranceRef.current = onFinalUtterance;
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -77,14 +81,20 @@ export function useVoiceInput(options: {
 
       rec.onresult = (event) => {
         let finalChunk = "";
+        let interimChunk = "";
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const res = event.results[i];
           if (res.isFinal) {
             finalChunk += res[0].transcript + " ";
+          } else {
+            interimChunk += res[0].transcript;
           }
         }
+        setInterimText(interimChunk.trim());
         if (finalChunk.trim()) {
+          setInterimText("");
           onTranscriptRef.current(finalChunk.trim());
+          onFinalUtteranceRef.current?.(finalChunk.trim());
         }
       };
 
@@ -122,6 +132,7 @@ export function useVoiceInput(options: {
   return {
     supported,
     isRecording,
+    interimText,
     voiceError,
     clearVoiceError: () => setVoiceError(null),
     startRecording,

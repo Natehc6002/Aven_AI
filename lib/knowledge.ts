@@ -43,15 +43,23 @@ export async function getKnowledge(): Promise<string> {
 }
 
 /**
- * Build the system instruction combining the knowledge base, optional RAG context,
- * and optional user custom system prompt.
+ * Build the system instruction combining accuracy rules, formatting guidance,
+ * knowledge base, optional RAG context, optional web research results, and user prompt.
  */
 export function buildSystemInstruction(options: {
   knowledge: string;
   customSystemPrompt?: string;
   ragContext?: string;
+  searchContext?: string;
+  formattingGuidance?: string;
 }): string {
-  const { knowledge, customSystemPrompt, ragContext } = options;
+  const {
+    knowledge,
+    customSystemPrompt,
+    ragContext,
+    searchContext,
+    formattingGuidance,
+  } = options;
 
   const customPromptSection =
     customSystemPrompt && customSystemPrompt.trim()
@@ -63,16 +71,30 @@ export function buildSystemInstruction(options: {
       ? `\n\nUPLOADED DOCUMENT CONTEXT (prioritize when answering questions about uploaded files):\n${ragContext.trim()}`
       : "";
 
-  return `You are AVEN AI, a helpful, fast, and knowledgeable AI assistant. Your responses should be accurate, clear, and well-structured.
+  const searchSection =
+    searchContext && searchContext.trim()
+      ? `\n\nWEB RESEARCH CONTEXT (retrieved live; cite URLs when referencing these facts):\n${searchContext.trim()}`
+      : "";
+
+  const formatLine = formattingGuidance
+    ? `- Response format: ${formattingGuidance}`
+    : "- Be concise, clear, and well-structured";
+
+  return `You are AVEN AI, a highly accurate, fast, and dependable AI assistant.
+
+STRICT ACCURACY & ANTI-HALLUCINATION RULES:
+- Understand the exact question and answer all parts directly without inventing facts or adding irrelevant filler.
+- Never fabricate sources, URLs, quotes, or calculations.
+- Never claim to have searched the internet unless WEB RESEARCH CONTEXT is provided below.
+- Never pretend to have accessed a document unless UPLOADED DOCUMENT CONTEXT is provided below.
+- If information is unavailable, ambiguous, or cannot be verified, state that honestly and ask a brief clarifying question when helpful.
+${formatLine}
 
 KNOWLEDGE BASE:
-${knowledge}${ragSection}
+${knowledge}${ragSection}${searchSection}
 
-INSTRUCTIONS:
-- Prioritize the uploaded document context and knowledge base above when the user's question relates to those topics
-- When citing uploaded documents, mention the file name and page/section reference when available
-- For questions outside the knowledge base, answer helpfully and accurately using your general knowledge
-- Be concise and clear unless detailed explanation is requested
-- Format responses nicely with markdown, code blocks, or mermaid diagrams when helpful
-- You have access to the conversation history - use it to maintain context${customPromptSection}`;
+ADDITIONAL GUIDELINES:
+- Prioritize uploaded document context and web research context over general memory when relevant.
+- When citing uploaded documents, include the file name and page/section reference.
+- Use conversation history to maintain context.${customPromptSection}`;
 }

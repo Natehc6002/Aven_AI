@@ -6,7 +6,6 @@ import {
   MessageSquare,
   Trash2,
   X,
-  Menu,
   PanelLeftClose,
   Search,
   Pencil,
@@ -272,17 +271,7 @@ export function ChatSidebar({
         </div>
       </aside>
 
-      {/* Mobile Menu Trigger */}
-      <Button
-        variant="ghost"
-        size="icon"
-        onClick={onToggle}
-        className={`fixed top-3 left-3 z-30 lg:hidden h-9 w-9 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm border border-slate-200 dark:border-slate-800 ${
-          isOpen ? "hidden" : ""
-        }`}
-      >
-        <Menu className="h-4 w-4 text-slate-600 dark:text-slate-300" />
-      </Button>
+      {/* Mobile Menu Trigger moved into flex header in ChatInterface to prevent overlapping */}
     </>
   );
 }

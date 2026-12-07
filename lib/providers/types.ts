@@ -5,8 +5,7 @@ export type BuiltinProviderId =
   | "mistral"
   | "nvidia"
   | "mimo"
-  | "cloudflare"
-  | "xai";
+  | "cloudflare";
 
 export type ProviderId = BuiltinProviderId | `custom:${string}`;
 

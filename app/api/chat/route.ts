@@ -1,13 +1,20 @@
 import { NextResponse } from "next/server";
 import { buildSystemInstruction, getKnowledge } from "@/lib/knowledge";
 import { executeChatStream } from "@/lib/providers/manager";
+import { analyzeQuestion, type RoutingMode } from "@/lib/router/agent-router";
 
 /**
- * Non-streaming Chat API Route (e.g. prompt enhancement, title generation)
+ * Non-streaming Chat API Route (e.g. prompt enhancement, accuracy testing)
  */
 export async function POST(req: Request) {
   try {
-    const { message, model, autoFallback = true } = await req.json();
+    const {
+      message,
+      model,
+      routingMode = "auto",
+      autoFallback = true,
+      temperature = 0.7,
+    } = await req.json();
 
     if (!message || typeof message !== "string") {
       return NextResponse.json(
@@ -17,15 +24,30 @@ export async function POST(req: Request) {
     }
 
     const knowledge = await getKnowledge();
-    const systemInstruction = buildSystemInstruction({ knowledge });
+    const analysis = analyzeQuestion({
+      text: message,
+      hasImages: false,
+      hasDocuments: false,
+    });
+    const systemInstruction = buildSystemInstruction({
+      knowledge,
+      formattingGuidance: analysis.formattingGuidance,
+    });
+
+    const validMode: RoutingMode =
+      routingMode === "manual" || routingMode === "preferred"
+        ? routingMode
+        : "auto";
 
     const result = await executeChatStream({
       requestedModel: typeof model === "string" ? model : undefined,
+      routingMode: validMode,
+      analysis,
       messages: [{ role: "user", content: message }],
       systemInstruction,
-      temperature: 0.7,
+      temperature: typeof temperature === "number" ? temperature : 0.7,
       maxTokens: 1024,
-      autoFallback: Boolean(autoFallback),
+      autoFallback: validMode === "manual" ? false : Boolean(autoFallback),
       signal: req.signal,
     });
 
@@ -39,6 +61,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       response: result.fullText.trim(),
       meta: result.meta,
+      verification: result.verification,
       metrics: {
         firstTokenMs: result.firstTokenMs,
         totalMs: result.totalMs,

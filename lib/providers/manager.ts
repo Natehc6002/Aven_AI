@@ -6,7 +6,13 @@ import {
   getProviderBaseUrl,
   getProviderKeys,
 } from "./config";
-import { getModelRegistry, resolveModelInRegistry } from "./registry";
+import { getModelRegistry } from "./registry";
+import {
+  type QuestionAnalysis,
+  type RoutingMode,
+  selectModelWithRouter,
+} from "@/lib/router/agent-router";
+import { verifyAnswer, type VerificationResult } from "@/lib/verification/verifier";
 import type {
   ChatMessageInput,
   ModelInfo,
@@ -124,6 +130,11 @@ export interface StreamExecutionMeta {
   model: string;
   modelName: string;
   pricing: ModelInfo["pricing"];
+  routingMode: RoutingMode;
+  taskType: QuestionAnalysis["taskType"];
+  routingReason: string;
+  selectionTimeMs: number;
+  webSearchUsed: boolean;
   fallbackUsed: boolean;
   fallbackFrom?: string;
   fallbackReason?: string;
@@ -134,11 +145,16 @@ export interface StreamExecutionResult {
   firstTokenMs: number;
   totalMs: number;
   tokensPerSecond: number;
+  verification: VerificationResult;
   fullText: string;
 }
 
 export interface ExecuteStreamOptions {
   requestedModel?: string;
+  routingMode?: RoutingMode;
+  analysis: QuestionAnalysis;
+  webSearchUsed?: boolean;
+  hasDocuments?: boolean;
   messages: ChatMessageInput[];
   systemInstruction: string;
   temperature: number;
@@ -151,14 +167,18 @@ export interface ExecuteStreamOptions {
 }
 
 /**
- * Execute a streaming chat request with key rotation, automatic fallback,
- * free-mode enforcement, vision validation, and latency measurement.
+ * Execute a streaming chat request with intelligent routing, key rotation,
+ * automatic fallback, free-mode enforcement, vision validation, and answer verification.
  */
 export async function executeChatStream(
   options: ExecuteStreamOptions,
 ): Promise<StreamExecutionResult> {
   const {
     requestedModel,
+    routingMode = "auto",
+    analysis,
+    webSearchUsed = false,
+    hasDocuments = false,
     messages,
     systemInstruction,
     temperature,
@@ -180,88 +200,75 @@ export async function executeChatStream(
     (m) => m.role === "user" && m.images && m.images.length > 0,
   );
 
-  const primary = resolveModelInRegistry(requestedModel, models);
-  if (!primary) {
-    const err = new Error(
-      `Model "${requestedModel || "default"}" was not found in the AVEN AI registry.`,
-    ) as Error & { status?: number };
-    err.status = 404;
-    throw err;
-  }
-
-  if (freeMode && primary.pricing === "paid") {
-    const err = new Error(
-      `${primary.displayName} is a paid model and is blocked while Free-Only Mode is ON. Switch to a free model or disable Free-Only Mode in Settings.`,
-    ) as Error & { status?: number };
-    err.status = 403;
-    throw err;
-  }
-
-  if (hasImages && !primary.capabilities.vision) {
-    const visionModels = models
-      .filter((m) => m.available && m.capabilities.vision)
-      .slice(0, 4)
-      .map((m) => m.displayName);
-    const suggestion =
-      visionModels.length > 0
-        ? ` Try a vision-capable model such as: ${visionModels.join(", ")}.`
-        : " Please select a vision-capable model.";
-    const err = new Error(
-      `${primary.displayName} is text-only and cannot process image attachments.${suggestion}`,
-    ) as Error & { status?: number };
-    err.status = 400;
-    throw err;
-  }
-
-  // Build candidate list: primary first, then eligible fallbacks if autoFallback is enabled
-  const candidates: ModelInfo[] = [];
-  if (primary.available) {
-    candidates.push(primary);
-  }
-
-  if (autoFallback) {
-    const orderScore = (pid: ProviderId) => {
-      const idx = fallbackOrder.indexOf(pid);
-      return idx === -1 ? 999 : idx;
-    };
-
-    const fallbacks = models
-      .filter((m) => {
-        if (m.id === primary.id) return false;
-        if (!m.available) return false;
-        if (freeMode && m.pricing === "paid") return false;
-        if (hasImages && !m.capabilities.vision) return false;
-        return true;
-      })
-      .sort((a, b) => orderScore(a.provider) - orderScore(b.provider));
-
-    // Keep at most 1 model per fallback provider (plus up to 5 total attempts)
-    const seenProviders = new Set<ProviderId>(
-      primary.available ? [primary.provider] : [],
+  // Check explicit requested model constraints in manual/preferred mode
+  if (routingMode !== "auto" && requestedModel) {
+    const exact = models.find(
+      (m) => m.id === requestedModel || m.modelId === requestedModel,
     );
-    for (const fb of fallbacks) {
-      if (!seenProviders.has(fb.provider)) {
-        seenProviders.add(fb.provider);
-        candidates.push(fb);
-      }
-      if (candidates.length >= 5) break;
+    if (!exact) {
+      const err = new Error(
+        `Model "${requestedModel}" was not found in the AVEN AI registry.`,
+      ) as Error & { status?: number };
+      err.status = 404;
+      throw err;
+    }
+    if (freeMode && exact.pricing === "paid") {
+      const err = new Error(
+        `${exact.displayName} is a paid model and is blocked while Free-Only Mode is ON.`,
+      ) as Error & { status?: number };
+      err.status = 403;
+      throw err;
+    }
+    if (hasImages && !exact.capabilities.vision) {
+      const visionModels = models
+        .filter((m) => m.available && m.capabilities.vision)
+        .slice(0, 3)
+        .map((m) => m.displayName);
+      const err = new Error(
+        `${exact.displayName} is text-only and cannot process image attachments.${
+          visionModels.length > 0
+            ? ` Try: ${visionModels.join(", ")}.`
+            : ""
+        }`,
+      ) as Error & { status?: number };
+      err.status = 400;
+      throw err;
     }
   }
 
-  if (candidates.length === 0) {
+  const decision = selectModelWithRouter({
+    mode: routingMode,
+    requestedModelId: requestedModel,
+    models,
+    analysis,
+    freeMode,
+    hasImages,
+    autoFallback,
+    metrics: getProviderLatencyStats(),
+    fallbackOrder,
+  });
+
+  if (!decision || decision.candidateModels.length === 0) {
     const err = new Error(
-      primary.unavailableReason ||
-        "No configured free AI providers are currently available. Please add an API key in Settings or .env.local.",
+      hasImages
+        ? "No configured vision-capable free models are currently available. Please add a Gemini or OpenRouter API key."
+        : "No configured free AI providers are currently available. Please add an API key in Settings or .env.local.",
     ) as Error & { status?: number };
     err.status = 503;
     throw err;
   }
 
+  const primary = decision.selectedModel;
+  const candidates = decision.candidateModels;
   const customs = await getCustomProviders();
+
   let lastError: Error & { status?: number; retryable?: boolean } = new Error(
     "Failed to generate a response.",
   );
   let fallbackReason: string | undefined;
+
+  const lastUserQuestion =
+    [...messages].reverse().find((m) => m.role === "user")?.content || "";
 
   for (let i = 0; i < candidates.length; i++) {
     if (signal?.aborted) {
@@ -284,7 +291,6 @@ export async function executeChatStream(
       candidate.providerName,
     );
 
-    // Try each key configured for this provider (key rotation)
     for (let k = 0; k < keys.length; k++) {
       const apiKey = keys[k];
       const startTime = Date.now();
@@ -312,6 +318,11 @@ export async function executeChatStream(
           model: candidate.id,
           modelName: candidate.displayName,
           pricing: candidate.pricing,
+          routingMode: decision.mode,
+          taskType: analysis.taskType,
+          routingReason: decision.reason,
+          selectionTimeMs: decision.selectionTimeMs,
+          webSearchUsed,
           fallbackUsed: isFallback,
           fallbackFrom: isFallback ? primary.displayName : undefined,
           fallbackReason: isFallback ? fallbackReason : undefined,
@@ -334,11 +345,19 @@ export async function executeChatStream(
           const approxTokens = Math.max(1, Math.round(fullText.length / 4));
           const tps =
             totalMs > 0 ? Math.round((approxTokens / totalMs) * 1000) : 0;
+          const verification = verifyAnswer({
+            question: lastUserQuestion,
+            answer: fullText,
+            analysis,
+            webSearchUsed,
+            hasDocuments,
+          });
           return {
             meta,
             firstTokenMs,
             totalMs,
             tokensPerSecond: tps,
+            verification,
             fullText,
           };
         }
@@ -356,6 +375,14 @@ export async function executeChatStream(
         const tps =
           totalMs > 0 ? Math.round((approxTokens / totalMs) * 1000) : 0;
 
+        const verification = verifyAnswer({
+          question: lastUserQuestion,
+          answer: fullText,
+          analysis,
+          webSearchUsed,
+          hasDocuments,
+        });
+
         recordLatency(candidate.provider, true, firstTokenMs, totalMs);
 
         return {
@@ -363,6 +390,7 @@ export async function executeChatStream(
           firstTokenMs,
           totalMs,
           tokensPerSecond: tps,
+          verification,
           fullText,
         };
       } catch (err) {
@@ -376,14 +404,18 @@ export async function executeChatStream(
           retryAfterMs?: number;
         };
         lastError = typedErr;
-        recordLatency(candidate.provider, false, undefined, undefined, typedErr.message);
+        recordLatency(
+          candidate.provider,
+          false,
+          undefined,
+          undefined,
+          typedErr.message,
+        );
 
-        // If tokens were already streamed to the client, do NOT silently switch mid-response
         if (firstTokenAt !== null && fullText.length > 0) {
           throw typedErr;
         }
 
-        // If 401/403 and there is another key for this provider, try the next key
         if (
           (typedErr.status === 401 || typedErr.status === 403) &&
           k + 1 < keys.length
@@ -391,14 +423,12 @@ export async function executeChatStream(
           continue;
         }
 
-        // Non-retryable error (e.g. 400 Bad Request, or 401/403 with no other keys)
         if (typedErr.retryable === false) {
           if (!autoFallback || typedErr.status === 400) {
             throw typedErr;
           }
         }
 
-        // Record temporary cooldown for 429 / 503
         if (typedErr.status === 429 || typedErr.status === 503) {
           const cooldownMs = typedErr.retryAfterMs ?? 20_000;
           providerCooldowns.set(candidate.provider, {
@@ -408,7 +438,6 @@ export async function executeChatStream(
         }
 
         fallbackReason = typedErr.message;
-        // If 429 and there's another key for the same provider, try it before switching provider
         if (typedErr.status === 429 && k + 1 < keys.length) {
           continue;
         }

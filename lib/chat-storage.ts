@@ -1,4 +1,6 @@
 import type { ImageAttachmentInput } from "./providers/types";
+import type { RoutingMode, TaskType } from "./router/agent-router";
+import type { SearchResult } from "./search";
 
 export interface ChatSession {
   id: string;
@@ -11,6 +13,8 @@ export interface MessageMetrics {
   firstTokenMs?: number;
   totalMs?: number;
   tokensPerSecond?: number;
+  selectionTimeMs?: number;
+  verificationTimeMs?: number;
 }
 
 export interface MessageAttachmentSummary {
@@ -28,9 +32,18 @@ export interface ChatMessage {
   modelId?: string;
   modelName?: string;
   providerName?: string;
+  routingMode?: RoutingMode;
+  taskType?: TaskType;
+  routingReason?: string;
   fallbackUsed?: boolean;
   fallbackFrom?: string;
   fallbackReason?: string;
+  verification?: {
+    passed: boolean;
+    confidence: "high" | "medium" | "low";
+    issues: string[];
+  };
+  sources?: SearchResult[];
   metrics?: MessageMetrics;
   feedback?: "up" | "down";
   images?: ImageAttachmentInput[];
@@ -38,6 +51,7 @@ export interface ChatMessage {
 }
 
 export interface AvenPreferences {
+  routingMode: RoutingMode;
   selectedModel: string;
   temperature: number;
   systemPrompt: string;
@@ -51,6 +65,7 @@ export interface AvenPreferences {
 }
 
 export const DEFAULT_PREFERENCES: AvenPreferences = {
+  routingMode: "auto",
   selectedModel: "gemini:gemini-3.5-flash",
   temperature: 0.7,
   systemPrompt: "",

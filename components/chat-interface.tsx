@@ -32,6 +32,9 @@ import {
   AlertTriangle,
   ShieldCheck,
   Info,
+  Menu,
+  AudioLines,
+  ExternalLink,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -40,6 +43,7 @@ import { AvenLogo } from "@/components/aven-logo";
 import { ChatSidebar } from "@/components/chat-sidebar";
 import { ModelSelector } from "@/components/model-selector";
 import { SettingsModal } from "@/components/settings-modal";
+import { VoiceModal } from "@/components/voice-modal";
 import { CodeBlock } from "@/components/mermaid";
 import {
   type AvenPreferences,
@@ -67,6 +71,7 @@ import type {
 } from "@/lib/providers/types";
 import type { ProviderLatencyStat } from "@/lib/providers/manager";
 import type { DocumentSummary } from "@/lib/rag";
+import type { SearchResult } from "@/lib/search";
 import { useVoiceInput, useVoiceOutput } from "@/lib/use-voice";
 
 const SUGGESTED_PROMPTS = [
@@ -134,6 +139,10 @@ export function ChatInterface() {
   const [latencyStats, setLatencyStats] = useState<ProviderLatencyStat[]>([]);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
+  const [voiceMuted, setVoiceMuted] = useState(false);
+  const [voiceLastUserText, setVoiceLastUserText] = useState("");
+  const [voiceLastAiText, setVoiceLastAiText] = useState("");
   const [isHydrated, setIsHydrated] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -264,20 +273,39 @@ export function ChatInterface() {
     });
   }, []);
 
-  // Voice hooks
-  const voiceInput = useVoiceInput({
-    onTranscript: (chunk) => {
-      setInput((prev) => (prev ? `${prev.trimEnd()} ${chunk}` : chunk));
-    },
-  });
-
   const voiceOutput = useVoiceOutput({
     voiceName: preferences.voiceName,
     rate: preferences.voiceRate,
     onSpeechEnd: () => {
-      if (preferences.continuousVoice && voiceInput.supported) {
+      if (
+        (voiceModalOpen && !voiceMuted) ||
+        (preferences.continuousVoice && voiceInput.supported)
+      ) {
         voiceInput.startRecording();
       }
+    },
+  });
+
+  const sendMessageRef = useRef<(textOverride?: string) => Promise<void>>(
+    async () => {},
+  );
+
+  // Voice hooks
+  const voiceInput = useVoiceInput({
+    onTranscript: (chunk) => {
+      if (!voiceModalOpen) {
+        setInput((prev) => (prev ? `${prev.trimEnd()} ${chunk}` : chunk));
+      }
+    },
+    onFinalUtterance: (utterance) => {
+      if (!voiceModalOpen || voiceMuted) return;
+      // Voice interruption: stop AI speech if user starts speaking
+      if (voiceOutput.speakingMessageId) {
+        voiceOutput.stop();
+      }
+      setVoiceLastUserText(utterance);
+      voiceInput.stopRecording();
+      sendMessageRef.current(utterance);
     },
   });
 
@@ -465,6 +493,7 @@ export function ChatInterface() {
       body: JSON.stringify({
         message: options.userText,
         model: currentModel?.id || preferences.selectedModel,
+        routingMode: preferences.routingMode,
         temperature: preferences.temperature,
         customSystemPrompt: preferences.systemPrompt,
         autoFallback: preferences.autoFallback,
@@ -501,12 +530,18 @@ export function ChatInterface() {
       providerName?: string;
       model?: string;
       modelName?: string;
+      routingMode?: "auto" | "manual" | "preferred";
+      taskType?: ChatMessage["taskType"];
+      routingReason?: string;
+      selectionTimeMs?: number;
       fallbackUsed?: boolean;
       fallbackFrom?: string;
       fallbackReason?: string;
     };
     let finalMeta: StreamMeta | null = null;
     let finalMetrics: ChatMessage["metrics"] | undefined;
+    let finalVerification: ChatMessage["verification"] | undefined;
+    let finalSources: SearchResult[] | undefined;
 
     while (true) {
       const { done, value } = await reader.read();
@@ -529,6 +564,10 @@ export function ChatInterface() {
           firstTokenMs?: number;
           totalMs?: number;
           tokensPerSecond?: number;
+          verification?: ChatMessage["verification"] & {
+            verificationTimeMs?: number;
+          };
+          sources?: SearchResult[];
         } | null = null;
 
         try {
@@ -546,10 +585,17 @@ export function ChatInterface() {
             firstTokenMs: parsed.firstTokenMs,
             totalMs: parsed.totalMs,
             tokensPerSecond: parsed.tokensPerSecond,
+            selectionTimeMs: finalMeta?.selectionTimeMs,
+            verificationTimeMs: parsed.verification?.verificationTimeMs,
           };
+          if (parsed.verification) finalVerification = parsed.verification;
+          if (Array.isArray(parsed.sources) && parsed.sources.length > 0) {
+            finalSources = parsed.sources;
+          }
         } else if (parsed?.content) {
           accumulated += parsed.content;
           setStreamingContent(accumulated);
+          if (voiceModalOpen) setVoiceLastAiText(accumulated);
         }
       }
     }
@@ -558,6 +604,8 @@ export function ChatInterface() {
       content: accumulated.trim(),
       meta: finalMeta,
       metrics: finalMetrics,
+      verification: finalVerification,
+      sources: finalSources,
     };
   };
 
@@ -592,16 +640,25 @@ export function ChatInterface() {
         modelId: result.meta?.model,
         modelName: result.meta?.modelName || currentModel?.displayName,
         providerName: result.meta?.providerName || currentModel?.providerName,
+        routingMode: result.meta?.routingMode,
+        taskType: result.meta?.taskType,
+        routingReason: result.meta?.routingReason,
         fallbackUsed: result.meta?.fallbackUsed,
         fallbackFrom: result.meta?.fallbackFrom,
         fallbackReason: result.meta?.fallbackReason,
+        verification: result.verification,
+        sources: result.sources,
         metrics: result.metrics,
       };
 
       setMessages((prev) => [...prev, assistantMsg]);
       refreshRegistry();
 
-      if (preferences.autoReadResponses && voiceOutput.supported) {
+      if (
+        (voiceModalOpen || preferences.autoReadResponses) &&
+        voiceOutput.supported
+      ) {
+        setVoiceLastAiText(result.content);
         voiceOutput.speak(assistantId, result.content);
       }
     } catch (err) {
@@ -676,6 +733,8 @@ export function ChatInterface() {
 
     await runAssistantTurn(userMsg.content, nextHistory, imagesToSend);
   };
+
+  sendMessageRef.current = sendMessage;
 
   const saveEdit = async (messageId: string) => {
     if (!editingContent.trim() || isLoading) return;
@@ -820,29 +879,40 @@ export function ChatInterface() {
       />
 
       {/* Main Chat Column */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 overflow-x-hidden">
         {/* Top Bar */}
-        <header className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800/80 flex items-center justify-between gap-3 bg-white/60 dark:bg-[#080d18]/80 backdrop-blur-md">
-          <div className="flex items-center gap-2.5 pl-10 lg:pl-0">
+        <header className="px-3 sm:px-4 py-2.5 border-b border-slate-200 dark:border-slate-800/80 flex items-center justify-between gap-2 bg-white/60 dark:bg-[#080d18]/80 backdrop-blur-md">
+          <div className="flex items-center gap-2 min-w-0">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => setSidebarOpen(true)}
+              className="lg:hidden h-8 w-8 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white shrink-0"
+              title="Open sidebar"
+            >
+              <Menu className="h-4 w-4" />
+            </Button>
             {sidebarCollapsed && (
               <Button
                 variant="ghost"
                 size="icon"
                 onClick={() => setSidebarCollapsed(false)}
-                className="hidden lg:flex h-8 w-8 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                className="hidden lg:flex h-8 w-8 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white shrink-0"
                 title="Expand sidebar"
               >
                 <PanelLeft className="h-4 w-4" />
               </Button>
             )}
-            {(sidebarCollapsed || true) && (
-              <div className={sidebarCollapsed ? "block" : "lg:hidden"}>
-                <AvenLogo size={24} />
-              </div>
-            )}
+            <div className={sidebarCollapsed ? "hidden sm:block" : "hidden"}>
+              <AvenLogo size={24} />
+            </div>
             <ModelSelector
               models={models}
+              routingMode={preferences.routingMode}
               selectedModelId={preferences.selectedModel}
+              onChangeRoutingMode={(mode) =>
+                updatePreferences({ routingMode: mode })
+              }
               onSelectModel={(id) => updatePreferences({ selectedModel: id })}
               freeMode={freeMode}
             />
@@ -1037,13 +1107,37 @@ export function ChatInterface() {
                       </div>
 
                       {/* Assistant Content */}
-                      <div className="glass-card rounded-2xl px-4 py-3.5 text-sm leading-relaxed prose prose-slate dark:prose-invert prose-sm max-w-none prose-pre:bg-transparent prose-pre:p-0 prose-pre:border-0">
+                      <div className="glass-card rounded-2xl px-4 py-3.5 text-sm leading-relaxed prose prose-slate dark:prose-invert prose-sm max-w-none overflow-x-auto prose-pre:bg-transparent prose-pre:p-0 prose-pre:border-0 break-words">
                         <ReactMarkdown
                           remarkPlugins={[remarkGfm]}
                           components={{ code: CodeBlock as never }}
                         >
                           {msg.content}
                         </ReactMarkdown>
+
+                        {msg.sources && msg.sources.length > 0 && (
+                          <div className="mt-3 pt-2.5 border-t border-slate-200/70 dark:border-slate-700/60 not-prose">
+                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                              Sources
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {msg.sources.map((src, sIdx) => (
+                                <a
+                                  key={sIdx}
+                                  href={src.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 hover:bg-indigo-500/15 text-[11px] text-sky-600 dark:text-sky-400 border border-slate-200 dark:border-slate-700"
+                                >
+                                  <span className="truncate max-w-[180px]">
+                                    {src.title}
+                                  </span>
+                                  <ExternalLink className="h-2.5 w-2.5 shrink-0" />
+                                </a>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                       </div>
 
                       {/* Assistant Action Bar */}
@@ -1345,12 +1439,12 @@ export function ChatInterface() {
                 )}
               </button>
 
-              {/* Voice Input */}
+              {/* Voice Input (dictation to composer) */}
               <button
                 type="button"
                 onClick={voiceInput.toggleRecording}
                 disabled={isLoading}
-                className={`p-2.5 rounded-xl transition-colors shrink-0 ${
+                className={`p-2 sm:p-2.5 rounded-xl transition-colors shrink-0 ${
                   voiceInput.isRecording
                     ? "bg-rose-500/20 text-rose-500 animate-pulse"
                     : "text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-800"
@@ -1366,6 +1460,24 @@ export function ChatInterface() {
                 ) : (
                   <Mic className="h-4 w-4" />
                 )}
+              </button>
+
+              {/* Voice-to-Voice Conversation Mode */}
+              <button
+                type="button"
+                onClick={() => {
+                  setVoiceModalOpen(true);
+                  setVoiceMuted(false);
+                  setVoiceLastUserText("");
+                  setVoiceLastAiText("");
+                  if (voiceInput.supported && !voiceInput.isRecording) {
+                    voiceInput.startRecording();
+                  }
+                }}
+                className="p-2 sm:p-2.5 rounded-xl text-sky-500 hover:bg-sky-500/15 transition-colors shrink-0"
+                title="Start voice-to-voice conversation"
+              >
+                <AudioLines className="h-4 w-4" />
               </button>
 
               {/* Send or Stop */}
@@ -1399,6 +1511,40 @@ export function ChatInterface() {
           </div>
         </div>
       </div>
+
+      {/* Voice-to-Voice Conversation Modal */}
+      <VoiceModal
+        open={voiceModalOpen}
+        isListening={voiceInput.isRecording}
+        isMuted={voiceMuted}
+        isThinking={isLoading}
+        isSpeaking={Boolean(voiceOutput.speakingMessageId)}
+        isPaused={voiceOutput.isPaused}
+        recognizedText={
+          voiceInput.interimText
+            ? `${voiceLastUserText ? voiceLastUserText + " " : ""}${voiceInput.interimText}`
+            : voiceLastUserText
+        }
+        aiResponseText={isLoading ? streamingContent : voiceLastAiText}
+        voiceError={voiceInput.voiceError}
+        onToggleMute={() => {
+          const nextMuted = !voiceMuted;
+          setVoiceMuted(nextMuted);
+          if (nextMuted) voiceInput.stopRecording();
+          else if (!isLoading && !voiceOutput.speakingMessageId) {
+            voiceInput.startRecording();
+          }
+        }}
+        onStopSpeaking={() => voiceOutput.stop()}
+        onPauseResumeSpeaking={() => voiceOutput.pauseOrResume()}
+        onStopGeneration={() => stopGeneration()}
+        onEndConversation={() => {
+          voiceOutput.stop();
+          voiceInput.stopRecording();
+          stopGeneration();
+          setVoiceModalOpen(false);
+        }}
+      />
 
       {/* Settings Modal */}
       <SettingsModal

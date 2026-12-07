@@ -9,12 +9,16 @@ import {
   Wrench,
   AlertCircle,
   Check,
+  Sparkles,
 } from "lucide-react";
 import type { ModelInfo } from "@/lib/providers/types";
+import type { RoutingMode } from "@/lib/router/agent-router";
 
 interface ModelSelectorProps {
   models: ModelInfo[];
+  routingMode: RoutingMode;
   selectedModelId: string;
+  onChangeRoutingMode: (mode: RoutingMode) => void;
   onSelectModel: (modelId: string) => void;
   freeMode: boolean;
 }
@@ -50,7 +54,9 @@ function PricingBadge({ pricing }: { pricing: ModelInfo["pricing"] }) {
 
 export function ModelSelector({
   models,
+  routingMode,
   selectedModelId,
+  onChangeRoutingMode,
   onSelectModel,
   freeMode,
 }: ModelSelectorProps) {
@@ -78,7 +84,6 @@ export function ModelSelector({
       );
     });
 
-    // Sort available providers first
     const map = new Map<string, ModelInfo[]>();
     for (const m of filtered) {
       const list = map.get(m.providerName) || [];
@@ -94,23 +99,29 @@ export function ModelSelector({
   }, [models, search, freeMode]);
 
   return (
-    <div className="relative">
+    <div className="relative min-w-0">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 hover:border-indigo-500/50 text-slate-800 dark:text-slate-200 transition-all shadow-xs"
+        className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-xl bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 hover:border-indigo-500/50 text-slate-800 dark:text-slate-200 transition-all shadow-xs max-w-full"
       >
-        <span className="truncate max-w-[160px] sm:max-w-[220px]">
-          {currentModel?.displayName || "Select Model"}
-        </span>
-        {currentModel && <PricingBadge pricing={currentModel.pricing} />}
-        {currentModel?.capabilities.vision && (
-          <span title="Supports Vision">
-            <Eye className="h-3 w-3 text-sky-400" />
-          </span>
+        {routingMode === "auto" ? (
+          <>
+            <Sparkles className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+            <span className="truncate max-w-[130px] sm:max-w-[200px]">
+              Auto Router
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="truncate max-w-[120px] sm:max-w-[200px]">
+              {currentModel?.displayName || "Select Model"}
+            </span>
+            {currentModel && <PricingBadge pricing={currentModel.pricing} />}
+          </>
         )}
         <ChevronDown
-          className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+          className={`h-3.5 w-3.5 text-slate-400 shrink-0 transition-transform ${
             open ? "rotate-180" : ""
           }`}
         />
@@ -119,24 +130,56 @@ export function ModelSelector({
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute left-0 sm:right-0 sm:left-auto top-full mt-2 z-50 w-[320px] sm:w-[370px] rounded-xl bg-white dark:bg-[#0e1525] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
-            {/* Search input */}
-            <div className="p-2.5 border-b border-slate-200 dark:border-slate-800">
-              <div className="relative">
-                <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <div className="absolute left-0 top-full mt-2 z-50 w-[min(360px,calc(100vw-2rem))] rounded-xl bg-white dark:bg-[#0e1525] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+            {/* Routing Mode Switcher */}
+            <div className="p-2.5 border-b border-slate-200 dark:border-slate-800 space-y-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Selection Mode
+              </p>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { id: "auto", label: "Auto" },
+                    { id: "preferred", label: "Preferred" },
+                    { id: "manual", label: "Manual" },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => onChangeRoutingMode(m.id)}
+                    className={`py-1.5 px-2 text-[11px] font-medium rounded-lg transition-colors ${
+                      routingMode === m.id
+                        ? "bg-indigo-600 text-white"
+                        : "bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] text-slate-500">
+                {routingMode === "auto"
+                  ? "AVEN AI automatically picks the best free model per question."
+                  : routingMode === "preferred"
+                    ? "Uses your selected model first, with fallback if enabled."
+                    : "Strictly uses your selected model without switching."}
+              </p>
+
+              <div className="relative pt-1">
+                <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 mt-0.5" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search models or providers..."
-                  autoFocus
                   className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
               </div>
             </div>
 
             {/* Grouped models */}
-            <div className="max-h-[360px] overflow-y-auto p-1.5 space-y-2">
+            <div className="max-h-[300px] overflow-y-auto p-1.5 space-y-2">
               {grouped.length === 0 ? (
                 <p className="text-xs text-slate-500 text-center py-6">
                   No matching models found.
@@ -154,7 +197,8 @@ export function ModelSelector({
                     </div>
                     <div className="space-y-0.5">
                       {items.map((model) => {
-                        const isSelected = currentModel?.id === model.id;
+                        const isSelected =
+                          routingMode !== "auto" && currentModel?.id === model.id;
                         return (
                           <button
                             key={model.id}
@@ -162,6 +206,9 @@ export function ModelSelector({
                             disabled={!model.available}
                             onClick={() => {
                               onSelectModel(model.id);
+                              if (routingMode === "auto") {
+                                onChangeRoutingMode("preferred");
+                              }
                               setOpen(false);
                             }}
                             title={model.unavailableReason || model.pricingNote}
@@ -174,7 +221,7 @@ export function ModelSelector({
                             }`}
                           >
                             <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="text-xs font-medium truncate">
                                   {model.displayName}
                                 </span>
