@@ -150,7 +150,7 @@ export async function POST(req: Request) {
             messages: formattedMessages,
             systemInstruction,
             temperature: selectedTemperature,
-            maxTokens: voiceMode ? 400 : 4096,
+            maxTokens: voiceMode ? 800 : 4096,
             autoFallback: validMode === "manual" ? false : Boolean(autoFallback),
             signal: req.signal,
             onMeta: (meta) => {

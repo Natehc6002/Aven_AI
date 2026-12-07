@@ -279,7 +279,7 @@ export function ChatInterface() {
     onSpeechEnd: () => {
       if (voiceModalOpen && !voiceMuted && voiceInput.supported) {
         setVoiceLastUserText("");
-        setTimeout(() => voiceInput.startRecording(true), 150);
+        setTimeout(() => voiceInput.startRecording(false), 120);
       } else if (preferences.continuousVoice && voiceInput.supported) {
         voiceInput.startRecording(true);
       }
@@ -308,7 +308,7 @@ export function ChatInterface() {
     },
   });
 
-  // Keep continuous microphone warm & listening whenever VoiceModal is open, unmuted, and idle
+  // Keep microphone listening whenever VoiceModal is open, unmuted, and idle
   useEffect(() => {
     if (
       voiceModalOpen &&
@@ -319,7 +319,7 @@ export function ChatInterface() {
       voiceInput.supported
     ) {
       const timer = setTimeout(() => {
-        voiceInput.startRecording(true);
+        voiceInput.startRecording(false);
       }, 60);
       return () => clearTimeout(timer);
     }
@@ -1547,21 +1547,21 @@ export function ChatInterface() {
         isPaused={voiceOutput.isPaused}
         recognizedText={voiceInput.interimText || voiceLastUserText}
         aiResponseText={isLoading ? streamingContent : voiceLastAiText}
-        voiceError={voiceInput.voiceError}
+        voiceError={voiceInput.voiceError || errorBanner}
         onToggleMute={() => {
           const nextMuted = !voiceMuted;
           setVoiceMuted(nextMuted);
           if (nextMuted) voiceInput.abortRecording();
           else if (!isLoading && !voiceOutput.speakingMessageId) {
             setVoiceLastUserText("");
-            voiceInput.startRecording(true);
+            voiceInput.startRecording(false);
           }
         }}
         onStopSpeaking={() => {
           voiceOutput.stop();
           if (!voiceMuted && !isLoading && voiceInput.supported) {
             setVoiceLastUserText("");
-            voiceInput.startRecording(true);
+            voiceInput.startRecording(false);
           }
         }}
         onPauseResumeSpeaking={() => voiceOutput.pauseOrResume()}
@@ -1569,7 +1569,7 @@ export function ChatInterface() {
           stopGeneration();
           if (!voiceMuted && voiceInput.supported) {
             setVoiceLastUserText("");
-            setTimeout(() => voiceInput.startRecording(true), 120);
+            setTimeout(() => voiceInput.startRecording(false), 120);
           }
         }}
         onEndConversation={() => {

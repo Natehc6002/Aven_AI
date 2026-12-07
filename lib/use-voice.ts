@@ -37,20 +37,10 @@ export function useVoiceInput(options: {
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const sessionTokenRef = useRef(0);
-  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latestTranscriptRef = useRef("");
-  const consumedUpToIndexRef = useRef(0);
   const onTranscriptRef = useRef(onTranscript);
   onTranscriptRef.current = onTranscript;
   const onFinalUtteranceRef = useRef(onFinalUtterance);
   onFinalUtteranceRef.current = onFinalUtterance;
-
-  const clearSilenceTimer = () => {
-    if (silenceTimerRef.current) {
-      clearTimeout(silenceTimerRef.current);
-      silenceTimerRef.current = null;
-    }
-  };
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -59,13 +49,9 @@ export function useVoiceInput(options: {
       webkitSpeechRecognition?: new () => SpeechRecognitionLike;
     };
     setSupported(Boolean(win.SpeechRecognition || win.webkitSpeechRecognition));
-    return () => clearSilenceTimer();
   }, []);
 
   const stopRecording = useCallback(() => {
-    clearSilenceTimer();
-    latestTranscriptRef.current = "";
-    consumedUpToIndexRef.current = 0;
     sessionTokenRef.current += 1;
     try {
       recognitionRef.current?.stop();
@@ -77,9 +63,6 @@ export function useVoiceInput(options: {
   }, []);
 
   const abortRecording = useCallback(() => {
-    clearSilenceTimer();
-    latestTranscriptRef.current = "";
-    consumedUpToIndexRef.current = 0;
     sessionTokenRef.current += 1;
     try {
       if (recognitionRef.current?.abort) {
@@ -110,16 +93,12 @@ export function useVoiceInput(options: {
     }
 
     try {
-      // Cleanly abort any prior instance before starting a fresh one
       try {
         recognitionRef.current?.abort?.();
       } catch {
         // ignore
       }
 
-      clearSilenceTimer();
-      latestTranscriptRef.current = "";
-      consumedUpToIndexRef.current = 0;
       const token = ++sessionTokenRef.current;
       const rec = new SpeechRec();
       rec.continuous = continuous;
@@ -131,67 +110,28 @@ export function useVoiceInput(options: {
           ? "en-IN"
           : (typeof navigator !== "undefined" && navigator.language) || "en-US";
 
-      const commitUtterance = (text: string, upToIndex: number) => {
-        const cleaned = text.replace(/\s+/g, " ").trim();
-        if (!cleaned) return;
-        clearSilenceTimer();
-        consumedUpToIndexRef.current = upToIndex;
-        latestTranscriptRef.current = "";
-        setInterimText("");
-        onTranscriptRef.current(cleaned);
-        onFinalUtteranceRef.current?.(cleaned);
-      };
-
       rec.onresult = (event) => {
         if (sessionTokenRef.current !== token) return;
-
-        const startIdx = Math.max(event.resultIndex, consumedUpToIndexRef.current);
         let finalChunk = "";
         let interimChunk = "";
-        let highestFinalIdx = startIdx;
-
-        for (let i = startIdx; i < event.results.length; i++) {
+        for (let i = event.resultIndex; i < event.results.length; i++) {
           const res = event.results[i];
           const text = res[0]?.transcript || "";
           if (res.isFinal) {
             finalChunk += text + " ";
-            highestFinalIdx = i + 1;
           } else {
             interimChunk += text + " ";
           }
         }
 
-        const combinedFinal = finalChunk.replace(/\s+/g, " ").trim();
-        const combinedInterim = interimChunk.replace(/\s+/g, " ").trim();
+        const cleanInterim = interimChunk.replace(/\s+/g, " ").trim();
+        setInterimText(cleanInterim);
 
-        if (combinedFinal) {
-          commitUtterance(
-            combinedInterim ? `${combinedFinal} ${combinedInterim}` : combinedFinal,
-            event.results.length,
-          );
-          return;
-        }
-
-        if (combinedInterim) {
-          latestTranscriptRef.current = combinedInterim;
-          setInterimText(combinedInterim);
-
-          if (onFinalUtteranceRef.current) {
-            clearSilenceTimer();
-            const targetIdx = event.results.length;
-            silenceTimerRef.current = setTimeout(() => {
-              if (sessionTokenRef.current !== token) return;
-              const spoken = latestTranscriptRef.current;
-              if (spoken) {
-                commitUtterance(spoken, targetIdx);
-              }
-            }, 900);
-          }
-        } else {
-          consumedUpToIndexRef.current = Math.max(
-            consumedUpToIndexRef.current,
-            highestFinalIdx,
-          );
+        const cleanFinal = finalChunk.replace(/\s+/g, " ").trim();
+        if (cleanFinal) {
+          setInterimText("");
+          onTranscriptRef.current(cleanFinal);
+          onFinalUtteranceRef.current?.(cleanFinal);
         }
       };
 
