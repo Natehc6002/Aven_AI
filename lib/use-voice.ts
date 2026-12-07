@@ -77,7 +77,7 @@ export function useVoiceInput(options: {
     setIsRecording(false);
   }, []);
 
-  const startRecording = useCallback(() => {
+  const startRecording = useCallback((continuous = true) => {
     if (typeof window === "undefined") return;
     setVoiceError(null);
     const win = window as unknown as {
@@ -95,7 +95,7 @@ export function useVoiceInput(options: {
     try {
       const token = ++sessionTokenRef.current;
       const rec = new SpeechRec();
-      rec.continuous = true;
+      rec.continuous = continuous;
       rec.interimResults = true;
       rec.lang = navigator.language || "en-US";
 
@@ -151,7 +151,7 @@ export function useVoiceInput(options: {
 
   const toggleRecording = useCallback(() => {
     if (isRecording) stopRecording();
-    else startRecording();
+    else startRecording(true);
   }, [isRecording, startRecording, stopRecording]);
 
   return {

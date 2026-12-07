@@ -17,6 +17,7 @@ export async function POST(req: Request) {
       message,
       model,
       routingMode = "auto",
+      voiceMode = false,
       temperature,
       customSystemPrompt,
       messages: conversationHistory,
@@ -86,12 +87,16 @@ export async function POST(req: Request) {
       .filter(Boolean)
       .join("\n\n");
 
+    const formattingGuidance = voiceMode
+      ? "Voice conversation mode: reply in 1-3 clear, natural spoken sentences without markdown tables or code blocks unless asked."
+      : analysis.formattingGuidance;
+
     const systemInstruction = buildSystemInstruction({
       knowledge,
       customSystemPrompt,
       ragContext: combinedRag || undefined,
       searchContext: searchContext || undefined,
-      formattingGuidance: analysis.formattingGuidance,
+      formattingGuidance,
     });
 
     const formattedMessages: ChatMessageInput[] = [];
@@ -145,7 +150,7 @@ export async function POST(req: Request) {
             messages: formattedMessages,
             systemInstruction,
             temperature: selectedTemperature,
-            maxTokens: 4096,
+            maxTokens: voiceMode ? 400 : 4096,
             autoFallback: validMode === "manual" ? false : Boolean(autoFallback),
             signal: req.signal,
             onMeta: (meta) => {

@@ -152,7 +152,11 @@ export function buildSystemInstruction(options: {
     ? `- Response format: ${formattingGuidance}`
     : "- Be concise, clear, and well-structured";
 
+  const nowLocal = new Date().toString();
+  const nowUtc = new Date().toUTCString();
+
   return `You are AVEN AI, a fast, accurate, and dependable AI assistant.
+Current Real-Time Date & Time: ${nowLocal} (UTC: ${nowUtc})
 
 ACCURACY & ANTI-HALLUCINATION RULES:
 - Answer the exact question directly without inventing facts or adding unnecessary filler.

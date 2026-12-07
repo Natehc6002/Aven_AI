@@ -245,7 +245,7 @@ export async function performWebResearch(
 
   const apiKey = process.env.WEB_SEARCH_API_KEY?.trim();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4500);
+  const timer = setTimeout(() => controller.abort(), 2500);
 
   try {
     // 0. Direct URL extraction if user provided a link
@@ -309,27 +309,36 @@ export async function performWebResearch(
       }
     }
 
-    // 2. Zero-key live internet sources in parallel
+    // 2. Zero-key live internet sources
     const isWeather = /\b(weather|temperature|forecast)\b/i.test(cleanQuery);
+    if (isWeather) {
+      const weatherRes = await fetchLiveWeather(cleanQuery, controller.signal);
+      if (weatherRes) {
+        return { results: [weatherRes], provider: "Open-Meteo Live Weather" };
+      }
+    }
+
     const isTech =
       /\b(ai|llm|next\.?js|react|python|javascript|typescript|software|github|open source|tech|release|version)\b/i.test(
         cleanQuery,
       );
 
-    const [weatherRes, newsRes, wikiRes, hnRes] = await Promise.all([
-      isWeather ? fetchLiveWeather(cleanQuery, controller.signal) : Promise.resolve(null),
+    const settled = await Promise.allSettled([
       fetchGoogleNews(cleanQuery, 3, controller.signal),
       fetchWikipediaExtracts(cleanQuery, 2, controller.signal),
       isTech ? fetchHackerNews(cleanQuery, 2, controller.signal) : Promise.resolve([]),
     ]);
 
     const combined: SearchResult[] = [];
-    if (weatherRes) combined.push(weatherRes);
-    combined.push(...newsRes, ...hnRes, ...wikiRes);
+    for (const item of settled) {
+      if (item.status === "fulfilled" && Array.isArray(item.value)) {
+        combined.push(...item.value);
+      }
+    }
 
     return {
       results: combined.slice(0, maxResults + 2),
-      provider: combined.length > 0 ? "Live Web (News/Wiki/Weather)" : "none",
+      provider: combined.length > 0 ? "Live Web (News/Wiki)" : "none",
     };
   } catch {
     return { results: [], provider: "none" };

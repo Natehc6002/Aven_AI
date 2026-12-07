@@ -77,11 +77,17 @@ export function analyzeQuestion(options: {
   const isDefinition =
     /^(what is|what are|define|meaning of|explain what)\b/i.test(lower);
 
-  const needsWebResearch =
-    /https?:\/\/[^\s]+/i.test(q) ||
-    /\b(latest|current|today|now|recent|news|headline|price|stock|bitcoin|btc|eth|weather|temperature|forecast|who is|who won|winner|match|score|election|prime minister|president|ceo of|released|version of|search|look up|find online|article|articles|internet|real[- ]?time|2025|2026|yesterday|this week|this month|this year)\b/i.test(
+  const isPureTimeDateQuery =
+    /\b(what time|current time|time is it|today'?s date|what date|what day is|current date)\b/i.test(
       lower,
-    );
+    ) && !/\b(weather|news|price|stock)\b/i.test(lower);
+
+  const needsWebResearch =
+    !isPureTimeDateQuery &&
+    (/https?:\/\/[^\s]+/i.test(q) ||
+      /\b(latest|current|today|now|recent|news|headline|price|stock|bitcoin|btc|eth|weather|temperature|forecast|who is|who won|winner|match|score|election|prime minister|president|ceo of|released|version of|search|look up|find online|article|articles|internet|real[- ]?time|2025|2026|yesterday|this week|this month|this year)\b/i.test(
+        lower,
+      ));
 
   const isReasoning =
     /\b(why|analyze|evaluate|design|architect|prove|strategy|tradeoff|step by step|reasoning|logic|puzzle)\b/i.test(
@@ -185,16 +191,13 @@ function scoreModelForTask(
 
   // Task suitability
   if (analysis.taskType === "simple" || analysis.complexity === "low") {
-    // Prioritize ultra-fast inference (Groq, Gemini Flash Lite) for simple queries
+    // Prioritize ultra-fast inference (Groq 20B/Qwen, Gemini Flash Lite) for 1s responses
     if (model.provider === "groq") {
       score += 28;
     }
-    if (
-      idLower.includes("lite") ||
-      idLower.includes("20b") ||
-      idLower.includes("qwen3.8") ||
-      idLower.includes("flash")
-    ) {
+    if (idLower.includes("20b") || idLower.includes("qwen3.8")) {
+      score += 36;
+    } else if (idLower.includes("lite") || idLower.includes("flash")) {
       score += 18;
     }
   } else if (

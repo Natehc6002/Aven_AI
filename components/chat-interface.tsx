@@ -277,11 +277,11 @@ export function ChatInterface() {
     voiceName: preferences.voiceName,
     rate: preferences.voiceRate,
     onSpeechEnd: () => {
-      if (
-        (voiceModalOpen && !voiceMuted) ||
-        (preferences.continuousVoice && voiceInput.supported)
-      ) {
-        voiceInput.startRecording();
+      if (voiceModalOpen && !voiceMuted && voiceInput.supported) {
+        setVoiceLastUserText("");
+        setTimeout(() => voiceInput.startRecording(false), 200);
+      } else if (preferences.continuousVoice && voiceInput.supported) {
+        voiceInput.startRecording(true);
       }
     },
   });
@@ -493,6 +493,7 @@ export function ChatInterface() {
         message: options.userText,
         model: currentModel?.id || preferences.selectedModel,
         routingMode: preferences.routingMode,
+        voiceMode: voiceModalOpen,
         temperature: preferences.temperature,
         customSystemPrompt: preferences.systemPrompt,
         autoFallback: preferences.autoFallback,
@@ -1473,7 +1474,7 @@ export function ChatInterface() {
                   setVoiceLastUserText("");
                   setVoiceLastAiText("");
                   if (voiceInput.supported && !voiceInput.isRecording) {
-                    voiceInput.startRecording();
+                    voiceInput.startRecording(false);
                   }
                 }}
                 className="p-2 sm:p-2.5 rounded-xl text-sky-500 hover:bg-sky-500/15 transition-colors shrink-0"
@@ -1522,38 +1523,38 @@ export function ChatInterface() {
         isThinking={isLoading}
         isSpeaking={Boolean(voiceOutput.speakingMessageId)}
         isPaused={voiceOutput.isPaused}
-        recognizedText={
-          voiceInput.interimText
-            ? `${voiceLastUserText ? voiceLastUserText + " " : ""}${voiceInput.interimText}`
-            : voiceLastUserText
-        }
+        recognizedText={voiceInput.interimText || voiceLastUserText}
         aiResponseText={isLoading ? streamingContent : voiceLastAiText}
         voiceError={voiceInput.voiceError}
         onToggleMute={() => {
           const nextMuted = !voiceMuted;
           setVoiceMuted(nextMuted);
-          if (nextMuted) voiceInput.stopRecording();
+          if (nextMuted) voiceInput.abortRecording();
           else if (!isLoading && !voiceOutput.speakingMessageId) {
-            voiceInput.startRecording();
+            setVoiceLastUserText("");
+            voiceInput.startRecording(false);
           }
         }}
         onStartListening={() => {
           if (!voiceMuted && !isLoading) {
             voiceOutput.stop();
-            voiceInput.startRecording();
+            setVoiceLastUserText("");
+            voiceInput.startRecording(false);
           }
         }}
         onStopSpeaking={() => {
           voiceOutput.stop();
           if (!voiceMuted && !isLoading && voiceInput.supported) {
-            voiceInput.startRecording();
+            setVoiceLastUserText("");
+            voiceInput.startRecording(false);
           }
         }}
         onPauseResumeSpeaking={() => voiceOutput.pauseOrResume()}
         onStopGeneration={() => {
           stopGeneration();
           if (!voiceMuted && voiceInput.supported) {
-            setTimeout(() => voiceInput.startRecording(), 150);
+            setVoiceLastUserText("");
+            setTimeout(() => voiceInput.startRecording(false), 150);
           }
         }}
         onEndConversation={() => {
