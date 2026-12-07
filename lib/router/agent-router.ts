@@ -77,19 +77,24 @@ export function analyzeQuestion(options: {
   const isDefinition =
     /^(what is|what are|define|meaning of|explain what)\b/i.test(lower);
 
+  const isPureGreeting =
+    /^(hi+|hello+|hey+|good\s+(morning|afternoon|evening)|how are you|thanks|thank you|ok|okay|bye|who are you|what can you do)[!?. ]*$/i.test(
+      lower,
+    );
+
   const isPureTimeDateQuery =
     /\b(what time|current time|time is it|today'?s date|what date|what day is|current date)\b/i.test(
       lower,
-    ) && !/\b(weather|news|price|stock)\b/i.test(lower);
+    ) && !/\b(weather|news|price|stock|rate)\b/i.test(lower);
 
   const needsWebResearch =
+    !hasImages &&
+    !hasDocuments &&
+    !isPureGreeting &&
     !isPureTimeDateQuery &&
     !isCoding &&
     !requiresCalculation &&
-    (/https?:\/\/[^\s]+/i.test(q) ||
-      /\b(latest|current|current affairs|today|now|live|recent|news|headline|headlines|price|how much is|stock|bitcoin|btc|eth|solana|crypto|exchange rate|weather|temperature|forecast|who is|who won|winner|what happened|what is happening|cricket|ipl|match|score|election|prime minister|president|ceo of|released|version of|search|look up|find online|article|articles|scrape|internet|real[- ]?time|2025|2026|yesterday|this week|this month|this year|tell me about)\b/i.test(
-        lower,
-      ));
+    q.split(/\s+/).length >= 2;
 
   const isReasoning =
     /\b(why|analyze|evaluate|design|architect|prove|strategy|tradeoff|step by step|reasoning|logic|puzzle)\b/i.test(

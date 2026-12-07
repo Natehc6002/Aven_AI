@@ -188,6 +188,32 @@ async function fetchLiveWeather(
   }
 }
 
+async function fetchLiveExchangeRate(
+  query: string,
+  signal: AbortSignal,
+): Promise<SearchResult | null> {
+  try {
+    const res = await fetch("https://open.er-api.com/v6/latest/USD", { signal });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      time_last_update_utc?: string;
+      rates?: Record<string, number>;
+    };
+    if (!data.rates) return null;
+    const pairs = ["INR", "EUR", "GBP", "JPY", "AUD", "CAD", "AED", "SGD"]
+      .filter((c) => typeof data.rates?.[c] === "number")
+      .map((c) => `1 USD = ${data.rates![c]} ${c}`);
+    return {
+      title: "Live Currency Exchange Rates (USD Base)",
+      url: "https://www.exchangerate-api.com/",
+      snippet: `Updated ${data.time_last_update_utc || "today"}: ${pairs.join(" | ")}`,
+      source: "ExchangeRate-API Live",
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function fetchLiveCrypto(
   query: string,
   signal: AbortSignal,
@@ -465,6 +491,16 @@ export async function performWebResearch(
       const cryptoRes = await fetchLiveCrypto(cleanQuery, controller.signal);
       if (cryptoRes) {
         return { results: [cryptoRes], provider: "CoinGecko Live" };
+      }
+    }
+
+    const isFx = /\b(exchange rate|usd|inr|eur|gbp|dollar|rupee|currency)\b/i.test(
+      cleanQuery,
+    );
+    if (isFx) {
+      const fxRes = await fetchLiveExchangeRate(cleanQuery, controller.signal);
+      if (fxRes) {
+        return { results: [fxRes], provider: "ExchangeRate-API Live" };
       }
     }
 

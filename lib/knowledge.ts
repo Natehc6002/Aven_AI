@@ -145,7 +145,7 @@ export function buildSystemInstruction(options: {
 
   const searchSection =
     searchContext && searchContext.trim()
-      ? `\n\nWEB RESEARCH CONTEXT (retrieved live; cite URLs when referencing these facts):\n${searchContext.trim()}`
+      ? `\n\nLIVE REAL-TIME INTERNET DATA (retrieved just now — use this directly to answer and cite URLs; do NOT say you cannot access real-time data):\n${searchContext.trim()}`
       : "";
 
   const formatLine = formattingGuidance
