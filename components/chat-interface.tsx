@@ -308,31 +308,6 @@ export function ChatInterface() {
     },
   });
 
-  // Keep microphone listening whenever VoiceModal is open, unmuted, and idle
-  useEffect(() => {
-    if (
-      voiceModalOpen &&
-      !voiceMuted &&
-      !isLoading &&
-      !voiceOutput.speakingMessageId &&
-      !voiceInput.isRecording &&
-      voiceInput.supported
-    ) {
-      const timer = setTimeout(() => {
-        voiceInput.startRecording(false);
-      }, 60);
-      return () => clearTimeout(timer);
-    }
-  }, [
-    voiceModalOpen,
-    voiceMuted,
-    isLoading,
-    voiceOutput.speakingMessageId,
-    voiceInput.isRecording,
-    voiceInput.supported,
-    voiceInput.startRecording,
-  ]);
-
   const currentModel = useMemo(
     () =>
       models.find((m) => m.id === preferences.selectedModel) ||
@@ -1498,6 +1473,9 @@ export function ChatInterface() {
                   setVoiceMuted(false);
                   setVoiceLastUserText("");
                   setVoiceLastAiText("");
+                  if (voiceInput.supported && !voiceInput.isRecording) {
+                    voiceInput.startRecording(false);
+                  }
                 }}
                 className="p-2 sm:p-2.5 rounded-xl text-sky-500 hover:bg-sky-500/15 transition-colors shrink-0"
                 title="Start voice-to-voice conversation"

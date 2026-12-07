@@ -36,6 +36,7 @@ export function useVoiceInput(options: {
   const [interimText, setInterimText] = useState("");
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const isRecordingRef = useRef(false);
   const sessionTokenRef = useRef(0);
   const onTranscriptRef = useRef(onTranscript);
   onTranscriptRef.current = onTranscript;
@@ -53,6 +54,7 @@ export function useVoiceInput(options: {
 
   const stopRecording = useCallback(() => {
     sessionTokenRef.current += 1;
+    isRecordingRef.current = false;
     try {
       recognitionRef.current?.stop();
     } catch {
@@ -64,6 +66,7 @@ export function useVoiceInput(options: {
 
   const abortRecording = useCallback(() => {
     sessionTokenRef.current += 1;
+    isRecordingRef.current = false;
     try {
       if (recognitionRef.current?.abort) {
         recognitionRef.current.abort();
@@ -79,6 +82,7 @@ export function useVoiceInput(options: {
 
   const startRecording = useCallback((continuous = true) => {
     if (typeof window === "undefined") return;
+    if (isRecordingRef.current) return;
     setVoiceError(null);
     const win = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionLike;
@@ -93,22 +97,12 @@ export function useVoiceInput(options: {
     }
 
     try {
-      try {
-        recognitionRef.current?.abort?.();
-      } catch {
-        // ignore
-      }
-
       const token = ++sessionTokenRef.current;
       const rec = new SpeechRec();
       rec.continuous = continuous;
       rec.interimResults = true;
-
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
       rec.lang =
-        tz === "Asia/Kolkata" || tz === "Asia/Calcutta"
-          ? "en-IN"
-          : (typeof navigator !== "undefined" && navigator.language) || "en-US";
+        (typeof navigator !== "undefined" && navigator.language) || "en-US";
 
       rec.onresult = (event) => {
         if (sessionTokenRef.current !== token) return;
@@ -144,20 +138,24 @@ export function useVoiceInput(options: {
         } else if (event.error !== "aborted" && event.error !== "no-speech") {
           setVoiceError(`Voice input error: ${event.error}`);
         }
+        isRecordingRef.current = false;
         setInterimText("");
         setIsRecording(false);
       };
 
       rec.onend = () => {
         if (sessionTokenRef.current !== token) return;
+        isRecordingRef.current = false;
         setInterimText("");
         setIsRecording(false);
       };
 
       recognitionRef.current = rec;
+      isRecordingRef.current = true;
       rec.start();
       setIsRecording(true);
     } catch {
+      isRecordingRef.current = false;
       setVoiceError("Could not start microphone recording.");
       setIsRecording(false);
     }
