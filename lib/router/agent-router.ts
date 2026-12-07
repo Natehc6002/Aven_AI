@@ -85,7 +85,7 @@ export function analyzeQuestion(options: {
   const needsWebResearch =
     !isPureTimeDateQuery &&
     (/https?:\/\/[^\s]+/i.test(q) ||
-      /\b(latest|current|today|now|recent|news|headline|price|stock|bitcoin|btc|eth|weather|temperature|forecast|who is|who won|winner|match|score|election|prime minister|president|ceo of|released|version of|search|look up|find online|article|articles|internet|real[- ]?time|2025|2026|yesterday|this week|this month|this year)\b/i.test(
+      /\b(latest|current|today|now|live|recent|news|headline|price|how much is|stock|bitcoin|btc|eth|solana|crypto|exchange rate|weather|temperature|forecast|who is|who won|winner|what happened|cricket|ipl|match|score|election|prime minister|president|ceo of|released|version of|search|look up|find online|article|articles|internet|real[- ]?time|2025|2026|yesterday|this week|this month|this year)\b/i.test(
         lower,
       ));
 

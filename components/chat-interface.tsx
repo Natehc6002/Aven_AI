@@ -279,7 +279,7 @@ export function ChatInterface() {
     onSpeechEnd: () => {
       if (voiceModalOpen && !voiceMuted && voiceInput.supported) {
         setVoiceLastUserText("");
-        setTimeout(() => voiceInput.startRecording(false), 200);
+        setTimeout(() => voiceInput.startRecording(true), 150);
       } else if (preferences.continuousVoice && voiceInput.supported) {
         voiceInput.startRecording(true);
       }
@@ -308,7 +308,7 @@ export function ChatInterface() {
     },
   });
 
-  // Auto-keep microphone listening whenever VoiceModal is open, unmuted, and idle
+  // Keep continuous microphone warm & listening whenever VoiceModal is open, unmuted, and idle
   useEffect(() => {
     if (
       voiceModalOpen &&
@@ -319,8 +319,8 @@ export function ChatInterface() {
       voiceInput.supported
     ) {
       const timer = setTimeout(() => {
-        voiceInput.startRecording(false);
-      }, 250);
+        voiceInput.startRecording(true);
+      }, 150);
       return () => clearTimeout(timer);
     }
   }, [
@@ -1499,7 +1499,7 @@ export function ChatInterface() {
                   setVoiceLastUserText("");
                   setVoiceLastAiText("");
                   if (voiceInput.supported && !voiceInput.isRecording) {
-                    voiceInput.startRecording(false);
+                    voiceInput.startRecording(true);
                   }
                 }}
                 className="p-2 sm:p-2.5 rounded-xl text-sky-500 hover:bg-sky-500/15 transition-colors shrink-0"
@@ -1557,14 +1557,14 @@ export function ChatInterface() {
           if (nextMuted) voiceInput.abortRecording();
           else if (!isLoading && !voiceOutput.speakingMessageId) {
             setVoiceLastUserText("");
-            voiceInput.startRecording(false);
+            voiceInput.startRecording(true);
           }
         }}
         onStopSpeaking={() => {
           voiceOutput.stop();
           if (!voiceMuted && !isLoading && voiceInput.supported) {
             setVoiceLastUserText("");
-            voiceInput.startRecording(false);
+            voiceInput.startRecording(true);
           }
         }}
         onPauseResumeSpeaking={() => voiceOutput.pauseOrResume()}
@@ -1572,7 +1572,7 @@ export function ChatInterface() {
           stopGeneration();
           if (!voiceMuted && voiceInput.supported) {
             setVoiceLastUserText("");
-            setTimeout(() => voiceInput.startRecording(false), 150);
+            setTimeout(() => voiceInput.startRecording(true), 120);
           }
         }}
         onEndConversation={() => {

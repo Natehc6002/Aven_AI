@@ -37,10 +37,19 @@ export function useVoiceInput(options: {
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const sessionTokenRef = useRef(0);
+  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestInterimRef = useRef("");
   const onTranscriptRef = useRef(onTranscript);
   onTranscriptRef.current = onTranscript;
   const onFinalUtteranceRef = useRef(onFinalUtterance);
   onFinalUtteranceRef.current = onFinalUtterance;
+
+  const clearSilenceTimer = () => {
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -49,9 +58,12 @@ export function useVoiceInput(options: {
       webkitSpeechRecognition?: new () => SpeechRecognitionLike;
     };
     setSupported(Boolean(win.SpeechRecognition || win.webkitSpeechRecognition));
+    return () => clearSilenceTimer();
   }, []);
 
   const stopRecording = useCallback(() => {
+    clearSilenceTimer();
+    latestInterimRef.current = "";
     sessionTokenRef.current += 1;
     try {
       recognitionRef.current?.stop();
@@ -63,6 +75,8 @@ export function useVoiceInput(options: {
   }, []);
 
   const abortRecording = useCallback(() => {
+    clearSilenceTimer();
+    latestInterimRef.current = "";
     sessionTokenRef.current += 1;
     try {
       if (recognitionRef.current?.abort) {
@@ -93,11 +107,14 @@ export function useVoiceInput(options: {
     }
 
     try {
+      clearSilenceTimer();
+      latestInterimRef.current = "";
       const token = ++sessionTokenRef.current;
       const rec = new SpeechRec();
       rec.continuous = continuous;
       rec.interimResults = true;
-      rec.lang = "en-US";
+      rec.lang =
+        (typeof navigator !== "undefined" && navigator.language) || "en-IN";
 
       rec.onresult = (event) => {
         if (sessionTokenRef.current !== token) return;
@@ -111,11 +128,33 @@ export function useVoiceInput(options: {
             interimChunk += res[0].transcript;
           }
         }
-        setInterimText(interimChunk.trim());
+
         if (finalChunk.trim()) {
+          clearSilenceTimer();
+          latestInterimRef.current = "";
           setInterimText("");
           onTranscriptRef.current(finalChunk.trim());
           onFinalUtteranceRef.current?.(finalChunk.trim());
+          return;
+        }
+
+        const cleanInterim = interimChunk.trim();
+        latestInterimRef.current = cleanInterim;
+        setInterimText(cleanInterim);
+
+        // Fast 1.1s silence finalization for continuous voice-to-voice mode
+        if (cleanInterim && onFinalUtteranceRef.current) {
+          clearSilenceTimer();
+          silenceTimerRef.current = setTimeout(() => {
+            if (sessionTokenRef.current !== token) return;
+            const spoken = latestInterimRef.current.trim();
+            if (spoken) {
+              latestInterimRef.current = "";
+              setInterimText("");
+              onTranscriptRef.current(spoken);
+              onFinalUtteranceRef.current?.(spoken);
+            }
+          }, 1100);
         }
       };
 

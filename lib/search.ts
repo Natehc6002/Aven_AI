@@ -141,13 +141,20 @@ async function fetchGoogleNews(
         const pubDate = (
           /<pubDate>([\s\S]*?)<\/pubDate>/.exec(block)?.[1] || ""
         ).trim();
+        const descRaw =
+          /<description>([\s\S]*?)<\/description>/.exec(block)?.[1] || "";
+        const descClean = stripHtml(
+          descRaw.replace(/<!\[CDATA\[|\]\]>/g, ""),
+        ).slice(0, 260);
         const sourceName = decodeHtmlEntities(
           /<source[^>]*>([\s\S]*?)<\/source>/.exec(block)?.[1] || "Google News",
         ).trim();
         return {
           title,
           url: link,
-          snippet: pubDate ? `Published ${pubDate} (${sourceName})` : sourceName,
+          snippet: [descClean, pubDate ? `(${pubDate}, ${sourceName})` : sourceName]
+            .filter(Boolean)
+            .join(" "),
           source: sourceName,
         };
       })
@@ -232,9 +239,50 @@ async function fetchHackerNews(
   }
 }
 
+async function fetchLiveCrypto(
+  query: string,
+  signal: AbortSignal,
+): Promise<SearchResult | null> {
+  try {
+    const res = await fetch(
+      "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana,dogecoin,ripple&vs_currencies=usd,inr",
+      { signal },
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as Record<
+      string,
+      { usd?: number; inr?: number }
+    >;
+    const lower = query.toLowerCase();
+    const lines: string[] = [];
+    for (const [coin, vals] of Object.entries(data)) {
+      if (
+        lower.includes(coin) ||
+        (coin === "bitcoin" && lower.includes("btc")) ||
+        (coin === "ethereum" && lower.includes("eth")) ||
+        (coin === "solana" && lower.includes("sol")) ||
+        lower.includes("crypto")
+      ) {
+        lines.push(
+          `${coin.toUpperCase()}: $${vals.usd?.toLocaleString() ?? "?"} USD / ₹${vals.inr?.toLocaleString() ?? "?"} INR`,
+        );
+      }
+    }
+    if (lines.length === 0) return null;
+    return {
+      title: "Live Cryptocurrency Prices (CoinGecko)",
+      url: "https://www.coingecko.com/",
+      snippet: lines.join(" | "),
+      source: "CoinGecko Live",
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Perform live internet research across web search APIs, direct URLs,
- * Open-Meteo live weather, Google News RSS, Wikipedia extracts, and Hacker News.
+ * Open-Meteo live weather, CoinGecko crypto, Google News RSS, Wikipedia extracts, and Hacker News.
  */
 export async function performWebResearch(
   query: string,
@@ -245,7 +293,7 @@ export async function performWebResearch(
 
   const apiKey = process.env.WEB_SEARCH_API_KEY?.trim();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2500);
+  const timer = setTimeout(() => controller.abort(), 2800);
 
   try {
     // 0. Direct URL extraction if user provided a link
@@ -315,6 +363,16 @@ export async function performWebResearch(
       const weatherRes = await fetchLiveWeather(cleanQuery, controller.signal);
       if (weatherRes) {
         return { results: [weatherRes], provider: "Open-Meteo Live Weather" };
+      }
+    }
+
+    const isCrypto = /\b(bitcoin|btc|ethereum|eth|solana|sol|dogecoin|crypto)\b/i.test(
+      cleanQuery,
+    );
+    if (isCrypto) {
+      const cryptoRes = await fetchLiveCrypto(cleanQuery, controller.signal);
+      if (cryptoRes) {
+        return { results: [cryptoRes], provider: "CoinGecko Live" };
       }
     }
 
