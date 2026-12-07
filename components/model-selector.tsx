@@ -129,8 +129,11 @@ export function ModelSelector({
 
       {open && (
         <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute left-0 top-full mt-2 z-50 w-[min(360px,calc(100vw-2rem))] rounded-xl bg-white dark:bg-[#0e1525] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
+          <div
+            className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[1px]"
+            onClick={() => setOpen(false)}
+          />
+          <div className="absolute left-0 top-full mt-2 z-50 w-[min(360px,calc(100vw-2rem))] rounded-xl bg-white dark:bg-[#0d1322] border border-slate-200 dark:border-slate-700/80 shadow-[0_20px_50px_rgba(0,0,0,0.65)] overflow-hidden">
             {/* Routing Mode Switcher */}
             <div className="p-2.5 border-b border-slate-200 dark:border-slate-800 space-y-2">
               <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">

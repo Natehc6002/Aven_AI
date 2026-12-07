@@ -184,7 +184,16 @@ function scoreModelForTask(
 
   // Task suitability
   if (analysis.taskType === "simple" || analysis.complexity === "low") {
-    if (idLower.includes("lite") || idLower.includes("8b") || idLower.includes("flash") || idLower.includes("lightning")) {
+    // Prioritize ultra-fast inference (Groq, Gemini Flash Lite) for simple queries
+    if (model.provider === "groq") {
+      score += 28;
+    }
+    if (
+      idLower.includes("lite") ||
+      idLower.includes("20b") ||
+      idLower.includes("qwen3.8") ||
+      idLower.includes("flash")
+    ) {
       score += 18;
     }
   } else if (

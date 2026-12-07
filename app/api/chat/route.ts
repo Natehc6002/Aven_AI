@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { buildSystemInstruction, getKnowledge } from "@/lib/knowledge";
+import { buildSystemInstruction, getRelevantKnowledge } from "@/lib/knowledge";
 import { executeChatStream } from "@/lib/providers/manager";
 import { analyzeQuestion, type RoutingMode } from "@/lib/router/agent-router";
 
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const knowledge = await getKnowledge();
+    const knowledge = await getRelevantKnowledge(message);
     const analysis = analyzeQuestion({
       text: message,
       hasImages: false,

@@ -191,7 +191,7 @@ export async function executeChatStream(
   const freeMode = await getFreeMode();
   const { models } = await getModelRegistry({
     cooldowns: providerCooldowns,
-    includeLiveDiscovery: true,
+    includeLiveDiscovery: false,
   });
 
   const hasImages = messages.some(

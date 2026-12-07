@@ -881,7 +881,7 @@ export function ChatInterface() {
       {/* Main Chat Column */}
       <div className="flex-1 flex flex-col min-w-0 overflow-x-hidden">
         {/* Top Bar */}
-        <header className="px-3 sm:px-4 py-2.5 border-b border-slate-200 dark:border-slate-800/80 flex items-center justify-between gap-2 bg-white/60 dark:bg-[#080d18]/80 backdrop-blur-md">
+        <header className="relative z-30 px-3 sm:px-4 py-2.5 border-b border-slate-200 dark:border-slate-800/80 flex items-center justify-between gap-2 bg-white/95 dark:bg-[#080d18]/95 backdrop-blur-md">
           <div className="flex items-center gap-2 min-w-0">
             <Button
               variant="ghost"

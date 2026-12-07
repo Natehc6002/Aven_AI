@@ -1,53 +1,120 @@
 import { promises as fs } from "fs";
 import path from "path";
 
+interface CachedFile {
+  name: string;
+  content: string;
+  lower: string;
+}
+
 interface CachedKnowledge {
-  text: string;
+  files: CachedFile[];
+  fullText: string;
   loadedAt: number;
 }
 
-const CACHE_TTL_MS = 30_000;
+const CACHE_TTL_MS = 60_000;
 let cachedKnowledge: CachedKnowledge | null = null;
 
-/**
- * Load all .md and .txt files from the `content/` directory with short-lived caching
- * to avoid redundant disk reads on every chat request.
- */
-export async function getKnowledge(): Promise<string> {
+async function loadKnowledgeFiles(): Promise<CachedKnowledge> {
   const now = Date.now();
   if (cachedKnowledge && now - cachedKnowledge.loadedAt < CACHE_TTL_MS) {
-    return cachedKnowledge.text;
+    return cachedKnowledge;
   }
 
   try {
     const contentDir = path.join(process.cwd(), "content");
-    const files = await fs.readdir(contentDir);
+    const entries = await fs.readdir(contentDir);
+    const files: CachedFile[] = [];
+    let fullText = "";
 
-    let knowledge = "";
-
-    for (const file of files.sort()) {
+    for (const file of entries.sort()) {
       if (file.endsWith(".md") || file.endsWith(".txt")) {
         const filePath = path.join(contentDir, file);
         const content = await fs.readFile(filePath, "utf-8");
-        knowledge += `\n--- ${file} ---\n${content}\n`;
+        files.push({
+          name: file,
+          content,
+          lower: `${file} ${content}`.toLowerCase(),
+        });
+        fullText += `\n--- ${file} ---\n${content}\n`;
       }
     }
 
-    const result = knowledge || "No knowledge files found.";
-    cachedKnowledge = { text: result, loadedAt: now };
-    return result;
+    cachedKnowledge = {
+      files,
+      fullText: fullText || "No knowledge files found.",
+      loadedAt: now,
+    };
+    return cachedKnowledge;
   } catch (error) {
     console.error("Error reading knowledge files:", error);
-    return "Knowledge base unavailable.";
+    return {
+      files: [],
+      fullText: "Knowledge base unavailable.",
+      loadedAt: now,
+    };
   }
 }
 
 /**
+ * Load all .md and .txt files from the `content/` directory (cached).
+ */
+export async function getKnowledge(): Promise<string> {
+  const data = await loadKnowledgeFiles();
+  return data.fullText;
+}
+
+/**
+ * Return only relevant knowledge base files for the user's query to avoid
+ * sending ~50KB of unrelated markdown on every simple chat message.
+ */
+export async function getRelevantKnowledge(query: string): Promise<string> {
+  const data = await loadKnowledgeFiles();
+  if (data.files.length === 0) return "";
+
+  const q = query.trim().toLowerCase();
+  if (!q || q.length < 4) return "";
+
+  // If user explicitly asks about knowledge base / overview / capabilities, return brief index
+  if (/\b(knowledge base|your knowledge|what can you help|overview)\b/i.test(q)) {
+    return data.files
+      .map((f) => `- ${f.name}: ${f.content.slice(0, 260).replace(/\s+/g, " ")}`)
+      .join("\n");
+  }
+
+  const terms = q
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 3);
+
+  if (terms.length === 0) return "";
+
+  const scored = data.files
+    .map((f) => {
+      let hits = 0;
+      for (const t of terms) {
+        if (f.lower.includes(t)) hits++;
+      }
+      return { file: f, hits };
+    })
+    .filter((s) => s.hits >= 2 || (terms.length === 1 && s.hits === 1))
+    .sort((a, b) => b.hits - a.hits)
+    .slice(0, 2);
+
+  if (scored.length === 0) return "";
+
+  return scored
+    .map((s) => `--- ${s.file.name} ---\n${s.file.content.slice(0, 4000)}`)
+    .join("\n\n");
+}
+
+/**
  * Build the system instruction combining accuracy rules, formatting guidance,
- * knowledge base, optional RAG context, optional web research results, and user prompt.
+ * optional relevant knowledge, optional RAG context, optional web research, and user prompt.
  */
 export function buildSystemInstruction(options: {
-  knowledge: string;
+  knowledge?: string;
   customSystemPrompt?: string;
   ragContext?: string;
   searchContext?: string;
@@ -66,6 +133,11 @@ export function buildSystemInstruction(options: {
       ? `\n\nADDITIONAL INSTRUCTIONS FROM USER:\n${customSystemPrompt.trim()}`
       : "";
 
+  const knowledgeSection =
+    knowledge && knowledge.trim()
+      ? `\n\nKNOWLEDGE BASE:\n${knowledge.trim()}`
+      : "";
+
   const ragSection =
     ragContext && ragContext.trim()
       ? `\n\nUPLOADED DOCUMENT CONTEXT (prioritize when answering questions about uploaded files):\n${ragContext.trim()}`
@@ -80,21 +152,13 @@ export function buildSystemInstruction(options: {
     ? `- Response format: ${formattingGuidance}`
     : "- Be concise, clear, and well-structured";
 
-  return `You are AVEN AI, a highly accurate, fast, and dependable AI assistant.
+  return `You are AVEN AI, a fast, accurate, and dependable AI assistant.
 
-STRICT ACCURACY & ANTI-HALLUCINATION RULES:
-- Understand the exact question and answer all parts directly without inventing facts or adding irrelevant filler.
+ACCURACY & ANTI-HALLUCINATION RULES:
+- Answer the exact question directly without inventing facts or adding unnecessary filler.
 - Never fabricate sources, URLs, quotes, or calculations.
 - Never claim to have searched the internet unless WEB RESEARCH CONTEXT is provided below.
 - Never pretend to have accessed a document unless UPLOADED DOCUMENT CONTEXT is provided below.
-- If information is unavailable, ambiguous, or cannot be verified, state that honestly and ask a brief clarifying question when helpful.
-${formatLine}
-
-KNOWLEDGE BASE:
-${knowledge}${ragSection}${searchSection}
-
-ADDITIONAL GUIDELINES:
-- Prioritize uploaded document context and web research context over general memory when relevant.
-- When citing uploaded documents, include the file name and page/section reference.
-- Use conversation history to maintain context.${customPromptSection}`;
+- If information is unavailable or ambiguous, state that honestly.
+${formatLine}${knowledgeSection}${ragSection}${searchSection}${customPromptSection}`;
 }

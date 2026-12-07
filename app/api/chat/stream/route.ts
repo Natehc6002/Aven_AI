@@ -1,4 +1,4 @@
-import { buildSystemInstruction, getKnowledge } from "@/lib/knowledge";
+import { buildSystemInstruction, getRelevantKnowledge } from "@/lib/knowledge";
 import { executeChatStream } from "@/lib/providers/manager";
 import type {
   ChatMessageInput,
@@ -51,9 +51,9 @@ export async function POST(req: Request) {
         ? Math.min(contextWindow, 50)
         : 20;
 
-    // Fetch knowledge base & session document RAG in parallel
+    // Fetch relevant knowledge & session document RAG in parallel
     const [knowledge, retrievedRag] = await Promise.all([
-      getKnowledge(),
+      getRelevantKnowledge(userText),
       typeof sessionId === "string" && sessionId
         ? retrieveRelevantChunks(sessionId, userText || "summary")
         : Promise.resolve(""),
