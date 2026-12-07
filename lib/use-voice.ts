@@ -125,9 +125,7 @@ export function useVoiceInput(options: {
           setVoiceError(
             "Microphone permission denied. Please allow microphone access in your browser.",
           );
-        } else if (event.error === "no-speech") {
-          setVoiceError("No speech detected. Please try again.");
-        } else if (event.error !== "aborted") {
+        } else if (event.error !== "aborted" && event.error !== "no-speech") {
           setVoiceError(`Voice input error: ${event.error}`);
         }
         setInterimText("");

@@ -308,6 +308,31 @@ export function ChatInterface() {
     },
   });
 
+  // Auto-keep microphone listening whenever VoiceModal is open, unmuted, and idle
+  useEffect(() => {
+    if (
+      voiceModalOpen &&
+      !voiceMuted &&
+      !isLoading &&
+      !voiceOutput.speakingMessageId &&
+      !voiceInput.isRecording &&
+      voiceInput.supported
+    ) {
+      const timer = setTimeout(() => {
+        voiceInput.startRecording(false);
+      }, 250);
+      return () => clearTimeout(timer);
+    }
+  }, [
+    voiceModalOpen,
+    voiceMuted,
+    isLoading,
+    voiceOutput.speakingMessageId,
+    voiceInput.isRecording,
+    voiceInput.supported,
+    voiceInput.startRecording,
+  ]);
+
   const currentModel = useMemo(
     () =>
       models.find((m) => m.id === preferences.selectedModel) ||
@@ -1531,13 +1556,6 @@ export function ChatInterface() {
           setVoiceMuted(nextMuted);
           if (nextMuted) voiceInput.abortRecording();
           else if (!isLoading && !voiceOutput.speakingMessageId) {
-            setVoiceLastUserText("");
-            voiceInput.startRecording(false);
-          }
-        }}
-        onStartListening={() => {
-          if (!voiceMuted && !isLoading) {
-            voiceOutput.stop();
             setVoiceLastUserText("");
             voiceInput.startRecording(false);
           }
