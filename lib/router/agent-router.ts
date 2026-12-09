@@ -94,7 +94,10 @@ export function analyzeQuestion(options: {
     !isPureTimeDateQuery &&
     !isCoding &&
     !requiresCalculation &&
-    q.split(/\s+/).length >= 2;
+    (/https?:\/\/[^\s]+/i.test(q) ||
+      /\b(latest|current|current affairs|today|today's|now|live|recent|news|headline|headlines|price|how much is|stock|bitcoin|btc|eth|solana|crypto|exchange rate|usd|inr|weather|temperature|forecast|who is|who won|winner|what happened|what is happening|cricket|ipl|match|score|election|prime minister|president|ceo of|released|version of|search|look up|find online|article|articles|scrape|internet|real[- ]?time|2025|2026|yesterday|this week|this month|this year)\b/i.test(
+        lower,
+      ));
 
   const isReasoning =
     /\b(why|analyze|evaluate|design|architect|prove|strategy|tradeoff|step by step|reasoning|logic|puzzle)\b/i.test(
@@ -197,7 +200,13 @@ function scoreModelForTask(
 
   const idLower = model.modelId.toLowerCase();
 
-  // Task suitability — in voiceMode or general/research/comparison/definition, prioritize <500ms direct Groq models
+  // Task suitability — prioritize sub-second Groq (Qwen 3.8 27B / GPT-OSS 120B) for both Voice & Chat
+  if (model.provider === "groq") {
+    score += 40;
+  } else if (model.provider === "openrouter") {
+    score -= 15; // OpenRouter free auto-router is slower (5-15s) and less consistent
+  }
+
   if (
     voiceMode ||
     analysis.taskType === "simple" ||
@@ -206,40 +215,35 @@ function scoreModelForTask(
     analysis.taskType === "comparison" ||
     analysis.complexity === "low"
   ) {
-    if (model.provider === "groq") {
-      score += 36;
-    }
     if (idLower.includes("qwen3.8-27b")) {
       score += 55;
-    } else if (idLower.includes("lite") || idLower.includes("flash")) {
-      score += 24;
+    } else if (idLower.includes("gpt-oss-120b")) {
+      score += 45;
     } else if (idLower.endsWith("-20b") || idLower.includes("/gpt-oss-20b")) {
-      score += 18;
+      score += 35;
+    } else if (idLower.includes("lite") || idLower.includes("flash")) {
+      score += 20;
     }
   } else if (
     analysis.taskType === "coding" ||
     analysis.taskType === "math" ||
     analysis.taskType === "reasoning"
   ) {
-    if (
+    if (idLower.includes("gpt-oss-120b")) {
+      score += 55;
+    } else if (idLower.includes("qwen3.8-27b")) {
+      score += 45;
+    } else if (
       idLower.includes("3.5-flash") ||
       idLower.includes("3.8-flash") ||
       idLower.includes("hydrogen") ||
-      idLower.includes("70b") ||
-      idLower.includes("r1") ||
-      idLower.includes("31b") ||
-      idLower.includes("super") ||
-      idLower.includes("ultra") ||
-      idLower.includes("openrouter/free")
+      idLower.includes("ultra")
     ) {
-      score += 22;
-    }
-    if (idLower.includes("lite") || idLower.includes("8b")) {
-      score -= 6; // Prioritize accuracy over raw speed for complex tasks
+      score += 25;
     }
   } else if (analysis.taskType === "document") {
-    if (model.contextWindow >= 250_000) score += 16;
-    if (model.contextWindow >= 1_000_000) score += 8;
+    if (model.contextWindow >= 250_000) score += 20;
+    if (model.contextWindow >= 1_000_000) score += 10;
   }
 
   if (analysis.taskType === "vision" && model.capabilities.vision) {
@@ -338,17 +342,19 @@ export function selectModelWithRouter(options: {
     };
   }
 
-  // Auto Mode: deduplicate by provider after top pick for diverse fallback
+  // Auto Mode: allow up to 2 fast Groq models + 1 per other provider for reliable fallback
   const selected = ranked[0];
   const candidates: ModelInfo[] = [selected];
   if (autoFallback) {
-    const seenProviders = new Set<ProviderId>([selected.provider]);
+    const providerCounts = new Map<ProviderId, number>([[selected.provider, 1]]);
     for (const m of ranked.slice(1)) {
-      if (!seenProviders.has(m.provider)) {
-        seenProviders.add(m.provider);
+      const cnt = providerCounts.get(m.provider) || 0;
+      const limit = m.provider === "groq" ? 2 : 1;
+      if (cnt < limit) {
+        providerCounts.set(m.provider, cnt + 1);
         candidates.push(m);
       }
-      if (candidates.length >= 5) break;
+      if (candidates.length >= 6) break;
     }
   }
 

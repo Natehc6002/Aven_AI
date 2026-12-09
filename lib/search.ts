@@ -219,36 +219,72 @@ async function fetchLiveCrypto(
   signal: AbortSignal,
 ): Promise<SearchResult | null> {
   try {
-    const res = await fetch(
-      "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana,dogecoin,ripple&vs_currencies=usd,inr",
-      { signal },
-    );
-    if (!res.ok) return null;
-    const data = (await res.json()) as Record<
-      string,
-      { usd?: number; inr?: number }
-    >;
+    // Fast primary: Binance public ticker (~180ms), fallback: CoinGecko
+    const [binanceRes, cgRes] = await Promise.allSettled([
+      fetch(
+        "https://api.binance.com/api/v3/ticker/price?symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22SOLUSDT%22,%22DOGEUSDT%22,%22XRPUSDT%22%5D",
+        { signal },
+      ),
+      fetch(
+        "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana,dogecoin,ripple&vs_currencies=usd,inr",
+        { signal },
+      ),
+    ]);
+
     const lower = query.toLowerCase();
     const lines: string[] = [];
-    for (const [coin, vals] of Object.entries(data)) {
-      if (
-        lower.includes(coin) ||
-        (coin === "bitcoin" && lower.includes("btc")) ||
-        (coin === "ethereum" && lower.includes("eth")) ||
-        (coin === "solana" && lower.includes("sol")) ||
-        lower.includes("crypto")
-      ) {
-        lines.push(
-          `${coin.toUpperCase()}: $${vals.usd?.toLocaleString() ?? "?"} USD / ₹${vals.inr?.toLocaleString() ?? "?"} INR`,
-        );
+
+    if (cgRes.status === "fulfilled" && cgRes.value.ok) {
+      const data = (await cgRes.value.json()) as Record<
+        string,
+        { usd?: number; inr?: number }
+      >;
+      for (const [coin, vals] of Object.entries(data)) {
+        if (
+          lower.includes(coin) ||
+          (coin === "bitcoin" && lower.includes("btc")) ||
+          (coin === "ethereum" && lower.includes("eth")) ||
+          (coin === "solana" && lower.includes("sol")) ||
+          lower.includes("crypto")
+        ) {
+          lines.push(
+            `${coin.toUpperCase()}: $${vals.usd?.toLocaleString() ?? "?"} USD / ₹${vals.inr?.toLocaleString() ?? "?"} INR`,
+          );
+        }
       }
     }
+
+    if (lines.length === 0 && binanceRes.status === "fulfilled" && binanceRes.value.ok) {
+      const tickers = (await binanceRes.value.json()) as Array<{
+        symbol: string;
+        price: string;
+      }>;
+      const map: Record<string, string> = {
+        BTCUSDT: "bitcoin",
+        ETHUSDT: "ethereum",
+        SOLUSDT: "solana",
+        DOGEUSDT: "dogecoin",
+        XRPUSDT: "ripple",
+      };
+      for (const t of tickers) {
+        const name = map[t.symbol];
+        if (
+          name &&
+          (lower.includes(name) ||
+            lower.includes(t.symbol.slice(0, 3).toLowerCase()) ||
+            lower.includes("crypto"))
+        ) {
+          lines.push(`${name.toUpperCase()}: $${Number(t.price).toLocaleString()} USD`);
+        }
+      }
+    }
+
     if (lines.length === 0) return null;
     return {
-      title: "Live Cryptocurrency Prices (CoinGecko)",
+      title: "Live Cryptocurrency Prices",
       url: "https://www.coingecko.com/",
       snippet: lines.join(" | "),
-      source: "CoinGecko Live",
+      source: "Live Crypto Market",
     };
   } catch {
     return null;

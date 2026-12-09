@@ -92,10 +92,10 @@ export function getCooldownsMap() {
 }
 
 const DEFAULT_FALLBACK_ORDER: ProviderId[] = [
-  "gemini",
-  "openrouter",
   "groq",
+  "gemini",
   "nvidia",
+  "openrouter",
   "mistral",
 ];
 

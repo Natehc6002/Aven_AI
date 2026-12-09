@@ -74,10 +74,10 @@ export async function POST(req: Request) {
       hasDocuments,
     });
 
-    // Perform fast live web research (1.2s budget in voiceMode, 1.5s in text mode)
+    // Perform fast live web research (1.8s budget)
     const searchOutcome =
       analysis.needsWebResearch && !hasDocuments && userText
-        ? await performWebResearch(userText, 4, voiceMode ? 1200 : 1500)
+        ? await performWebResearch(userText, 4, voiceMode ? 1800 : 2000)
         : { results: [], provider: "none" };
 
     const searchContext = formatSearchContext(searchOutcome.results);
