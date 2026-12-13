@@ -1381,16 +1381,34 @@ export function ChatInterface() {
                       voiceInput.voiceError}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setErrorBanner(null);
-                    voiceInput.clearVoiceError();
-                  }}
-                  className="text-slate-400 hover:text-white"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  {errorBanner &&
+                    messages.some((m) => m.role === "user") &&
+                    !isLoading && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const lastUser = [...messages]
+                            .reverse()
+                            .find((m) => m.role === "user");
+                          if (lastUser) regenerateResponse(lastUser.id);
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 text-[11px] font-medium"
+                      >
+                        Retry
+                      </button>
+                    )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorBanner(null);
+                      voiceInput.clearVoiceError();
+                    }}
+                    className="text-slate-400 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
             )}
 
