@@ -16,12 +16,24 @@ export async function POST(req: Request) {
       temperature = 0.7,
     } = await req.json();
 
-    if (!message || typeof message !== "string") {
+    if (!message || typeof message !== "string" || !message.trim()) {
       return NextResponse.json(
         { error: "Message is required" },
         { status: 400 },
       );
     }
+
+    if (message.length > 32_000) {
+      return NextResponse.json(
+        { error: "Message exceeds the 32,000 character limit." },
+        { status: 400 },
+      );
+    }
+
+    const safeTemp =
+      typeof temperature === "number" && !Number.isNaN(temperature)
+        ? Math.min(2, Math.max(0, temperature))
+        : 0.7;
 
     const knowledge = await getRelevantKnowledge(message);
     const analysis = analyzeQuestion({
@@ -45,7 +57,7 @@ export async function POST(req: Request) {
       analysis,
       messages: [{ role: "user", content: message }],
       systemInstruction,
-      temperature: typeof temperature === "number" ? temperature : 0.7,
+      temperature: safeTemp,
       maxTokens: 1024,
       autoFallback: validMode === "manual" ? false : Boolean(autoFallback),
       signal: req.signal,
