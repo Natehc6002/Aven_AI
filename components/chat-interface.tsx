@@ -1541,12 +1541,19 @@ export function ChatInterface() {
               )}
             </form>
 
-            <p className="text-[11px] text-slate-400 text-center">
-              AVEN AI can make mistakes. Verify important information.{" "}
-              <span className="hidden sm:inline">
-                • Enter to send • Shift + Enter for new line
-              </span>
-            </p>
+            <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
+              <p className="text-center flex-1">
+                AVEN AI can make mistakes. Verify important information.{" "}
+                <span className="hidden sm:inline">
+                  • Enter to send • Shift + Enter for new line
+                </span>
+              </p>
+              {input.length > 200 && (
+                <span className="text-[10px] text-slate-500 tabular-nums shrink-0 ml-2">
+                  {input.length} chars
+                </span>
+              )}
+            </div>
           </div>
         </div>
       </div>
