@@ -666,25 +666,31 @@ export function SettingsModal({
                       <thead className="text-slate-400 border-b border-slate-200 dark:border-slate-800">
                         <tr>
                           <th className="py-1.5">Provider</th>
-                          <th className="py-1.5">Requests</th>
+                          <th className="py-1.5">Success</th>
                           <th className="py-1.5">Avg TTFT</th>
                           <th className="py-1.5">Avg Total</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {latencyStats.map((st) => (
-                          <tr
-                            key={st.provider}
-                            className="border-b border-slate-100 dark:border-slate-800/50"
-                          >
-                            <td className="py-1.5 font-medium">{st.provider}</td>
-                            <td className="py-1.5">
-                              {st.successes}/{st.requests}
-                            </td>
-                            <td className="py-1.5">{st.avgFirstTokenMs}ms</td>
-                            <td className="py-1.5">{st.avgTotalMs}ms</td>
-                          </tr>
-                        ))}
+                        {latencyStats.map((st) => {
+                          const rate =
+                            st.requests > 0
+                              ? Math.round((st.successes / st.requests) * 100)
+                              : 100;
+                          return (
+                            <tr
+                              key={st.provider}
+                              className="border-b border-slate-100 dark:border-slate-800/50"
+                            >
+                              <td className="py-1.5 font-medium">{st.provider}</td>
+                              <td className="py-1.5">
+                                {st.successes}/{st.requests} ({rate}%)
+                              </td>
+                              <td className="py-1.5">{st.avgFirstTokenMs}ms</td>
+                              <td className="py-1.5">{st.avgTotalMs}ms</td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
