@@ -398,6 +398,38 @@ async function fetchWikipediaExtracts(
   }
 }
 
+async function fetchDuckDuckGoInstant(
+  query: string,
+  signal: AbortSignal,
+): Promise<SearchResult[]> {
+  try {
+    const res = await fetch(
+      `https://api.duckduckgo.com/?q=${encodeURIComponent(
+        query,
+      )}&format=json&no_html=1&skip_disambig=1`,
+      { signal },
+    );
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      Heading?: string;
+      AbstractText?: string;
+      AbstractURL?: string;
+      AbstractSource?: string;
+    };
+    if (!data.AbstractText || !data.AbstractURL) return [];
+    return [
+      {
+        title: data.Heading || query,
+        url: data.AbstractURL,
+        snippet: data.AbstractText.slice(0, 600),
+        source: data.AbstractSource || "DuckDuckGo Instant",
+      },
+    ];
+  } catch {
+    return [];
+  }
+}
+
 async function fetchHackerNewsAndScrape(
   query: string,
   maxResults: number,
@@ -554,6 +586,7 @@ export async function performWebResearch(
     const settled = await Promise.allSettled([
       fetchGoogleNews(cleanQuery, 4, controller.signal),
       fetchWikipediaExtracts(cleanQuery, 2, controller.signal),
+      fetchDuckDuckGoInstant(cleanQuery, controller.signal),
       isTech
         ? fetchHackerNewsAndScrape(cleanQuery, 2, controller.signal)
         : Promise.resolve([]),
