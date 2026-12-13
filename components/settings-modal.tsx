@@ -17,7 +17,10 @@ import {
   Palette,
   Activity,
 } from "lucide-react";
-import type { AvenPreferences } from "@/lib/chat-storage";
+import {
+  type AvenPreferences,
+  exportAllChatData,
+} from "@/lib/chat-storage";
 import type {
   PricingClassification,
   ProviderId,
@@ -808,6 +811,33 @@ export function SettingsModal({
                     </button>
                   ))}
                 </div>
+              </div>
+
+              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-medium text-slate-900 dark:text-white">
+                    Export All Conversations
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Download a JSON backup of all saved conversations and metadata.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const json = exportAllChatData();
+                    const blob = new Blob([json], { type: "application/json" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `aven-ai-backup-${Date.now()}.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="px-3 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white shrink-0"
+                >
+                  Export JSON
+                </button>
               </div>
 
               <div className="p-4 rounded-xl border border-rose-500/30 bg-rose-500/5 flex items-center justify-between gap-4">

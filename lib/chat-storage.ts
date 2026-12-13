@@ -168,6 +168,23 @@ export function clearAllChatData(): void {
   localStorage.removeItem(LEGACY_ACTIVE_SESSION_KEY);
 }
 
+export function exportAllChatData(): string {
+  const sessions = loadSessions();
+  const conversations = sessions.map((session) => ({
+    ...session,
+    messages: loadMessages(session.id),
+  }));
+  return JSON.stringify(
+    {
+      app: "AVEN AI",
+      exportedAt: new Date().toISOString(),
+      conversations,
+    },
+    null,
+    2,
+  );
+}
+
 export function getActiveSessionId(): string | null {
   if (typeof window === "undefined") return null;
   return (
