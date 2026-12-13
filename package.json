@@ -1,6 +1,7 @@
 {
-  "name": "knowledge-ai",
-  "version": "0.1.0",
+  "name": "aven-ai",
+  "version": "1.0.0",
+  "description": "AVEN AI - Multi-provider intelligent AI assistant with automatic routing, RAG, vision, and voice conversation",
   "private": true,
   "scripts": {
     "dev": "next dev",
