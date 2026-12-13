@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import {
   type AvenPreferences,
+  DEFAULT_PREFERENCES,
   exportAllChatData,
 } from "@/lib/chat-storage";
 import type {
@@ -837,6 +838,24 @@ export function SettingsModal({
                   className="px-3 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white shrink-0"
                 >
                   Export JSON
+                </button>
+              </div>
+
+              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-medium text-slate-900 dark:text-white">
+                    Reset Preferences
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Restore routing, temperature, theme, and voice settings to defaults.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onUpdatePreferences(DEFAULT_PREFERENCES)}
+                  className="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 shrink-0"
+                >
+                  Reset Defaults
                 </button>
               </div>
 
