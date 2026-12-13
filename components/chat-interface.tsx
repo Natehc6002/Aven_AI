@@ -1445,6 +1445,24 @@ export function ChatInterface() {
               </div>
             )}
 
+            {/* Live Dictation Indicator */}
+            {voiceInput.isRecording && !voiceModalOpen && (
+              <div className="px-3 py-1.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-xs text-rose-500 flex items-center justify-between">
+                <span className="flex items-center gap-2 font-medium">
+                  <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
+                  Listening to microphone...
+                  {voiceInput.interimText ? ` "${voiceInput.interimText}"` : ""}
+                </span>
+                <button
+                  type="button"
+                  onClick={voiceInput.stopRecording}
+                  className="text-[11px] underline hover:no-underline"
+                >
+                  Stop
+                </button>
+              </div>
+            )}
+
             {/* Main Composer Box */}
             <form
               onSubmit={(e) => {
