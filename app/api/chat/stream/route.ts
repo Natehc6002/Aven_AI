@@ -42,11 +42,20 @@ export async function POST(req: Request) {
     }
 
     const userText = typeof message === "string" ? message.trim() : "";
+    if (userText.length > 32_000) {
+      return new Response(
+        JSON.stringify({ error: "Message exceeds the 32,000 character limit." }),
+        { status: 400, headers: { "Content-Type": "application/json" } },
+      );
+    }
+
     const attachedImages: ImageAttachmentInput[] | undefined =
       Array.isArray(images) && images.length > 0 ? images : undefined;
 
     const selectedTemperature =
-      typeof temperature === "number" ? temperature : 0.7;
+      typeof temperature === "number" && !Number.isNaN(temperature)
+        ? Math.min(2, Math.max(0, temperature))
+        : 0.7;
     const maxHistory =
       typeof contextWindow === "number" && contextWindow > 0
         ? Math.min(contextWindow, 50)
