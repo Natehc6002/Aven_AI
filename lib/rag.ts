@@ -1,7 +1,11 @@
 import { promises as fs } from "fs";
+import os from "os";
 import path from "path";
 
-const UPLOADS_DIR = path.join(process.cwd(), ".aven-uploads");
+const UPLOADS_DIR = path.join(
+  process.env.VERCEL === "1" ? os.tmpdir() : process.cwd(),
+  ".aven-uploads",
+);
 
 export interface DocumentChunk {
   id: string;

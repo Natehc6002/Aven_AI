@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { promises as fs } from "fs";
+import os from "os";
 import path from "path";
 import type {
   BuiltinProviderId,
@@ -8,8 +9,10 @@ import type {
   ProviderRuntimeStatus,
 } from "./types";
 
-const CONFIG_FILE = path.join(process.cwd(), ".aven-config.json");
-const SECRET_FILE = path.join(process.cwd(), ".aven-secret");
+const DATA_DIR =
+  process.env.VERCEL === "1" ? os.tmpdir() : process.cwd();
+const CONFIG_FILE = path.join(DATA_DIR, ".aven-config.json");
+const SECRET_FILE = path.join(DATA_DIR, ".aven-secret");
 
 interface StoredProviderSettings {
   enabled?: boolean;
