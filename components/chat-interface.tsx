@@ -1122,9 +1122,20 @@ export function ChatInterface() {
                           AVEN AI
                         </span>
                         {msg.modelName && (
-                          <span className="px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 text-[10px]">
+                          <span
+                            className="px-2 py-0.5 rounded-full bg-slate-200/70 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 text-[10px]"
+                            title={msg.routingReason || undefined}
+                          >
                             {msg.modelName}
                             {msg.providerName ? ` · ${msg.providerName}` : ""}
+                          </span>
+                        )}
+                        {msg.routingMode && (
+                          <span
+                            className="px-1.5 py-0.5 rounded-full bg-indigo-500/10 text-indigo-500 dark:text-sky-400 text-[9px] uppercase font-medium"
+                            title={msg.routingReason || `Routing: ${msg.routingMode}`}
+                          >
+                            {msg.routingMode}
                           </span>
                         )}
                         {msg.fallbackUsed && (
