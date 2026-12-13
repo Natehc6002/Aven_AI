@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect } from "react";
 import {
   Mic,
   MicOff,
@@ -46,6 +46,16 @@ export function VoiceModal({
   onStopGeneration,
   onEndConversation,
 }: VoiceModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onEndConversation();
+      if (e.key.toLowerCase() === "m") onToggleMute();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onEndConversation, onToggleMute]);
+
   if (!open) return null;
 
   let statusLabel = "Ready";
