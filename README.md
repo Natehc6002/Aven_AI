@@ -1,219 +1,269 @@
-# Aven AI
+<div align="center">
 
-A high-quality, production-minded AI assistant web application built with modern technologies.
+## Knowledge-Assistant
 
-## Features
+#### A lightweight, free, file-based chat agent that answers questions from your custom knowledge files. No vector databases, no embeddings, no complex setup - just drop in your markdown files and start chatting.
 
-- **Natural conversational interaction** - Chat with an AI assistant in real-time
-- **Streaming responses** - See answers appear token-by-token
-- **Persistent conversations** - Your chat history is saved and restored
-- **Multi-turn context** - The assistant remembers earlier messages in a conversation
-- **Clean, premium UI** - Responsive design that works on desktop and mobile
-- **Secure authentication** - User accounts with data isolation
-- **Provider-agnostic architecture** - Swap AI providers without rewriting core logic
+<kbd>env variables needed: OPENROUTER_API_KEY, NEXT_PUBLIC_SITE_URL</kbd>
 
-## Technology Stack
+<img width="800" height="400" alt="image" src="https://github.com/user-attachments/assets/1f95191f-4118-4a71-9d5a-842154711408" />
 
-### Frontend
-- **React 18** with TypeScript
-- **Vite** for fast development and building
-- **Tailwind CSS** for styling
-- **Lucide React** for icons
-- **React Markdown** with syntax highlighting
+<img width="400" height="400" alt="image" src="https://github.com/user-attachments/assets/eed43d7b-1406-45f2-a5e9-3fab43dd76f2" />
+<img width="400" height="400" alt="image" src="https://github.com/user-attachments/assets/f99bead4-f62a-4b5b-bdb0-c196d15beaee" />
 
-### Backend
-- **Python 3.11+** with **FastAPI**
-- **Pydantic** for data validation
-- **SQLAlchemy** with async support
-- **Supabase** (PostgreSQL + Auth) for persistence
+</div>
 
-### AI Provider
-- **Google Gemini API** (starting with `gemini-4-hydrogen` on free tier)
+## Why Lightweight?
 
-## Prerequisites
+Unlike heavyweight RAG solutions that require:
 
-- **Node.js** 18+ and npm
-- **Python** 3.11+
-- **Git**
-- **Google AI Studio API key** (free): https://aistudio.google.com/apikey
-- **Supabase account** (free tier): https://supabase.com (for database and auth)
+- Vector databases (Pinecone, Weaviate, Chroma)
+- Embedding models and preprocessing
+- Complex chunking strategies
+- Database hosting and maintenance
 
-## Windows Setup
+Knowledge-Assistant takes a simpler approach:
 
-### 1. Clone and enter the project
-```powershell
-git clone <your-repo-url>
-cd Aven-AI
+- **Just files** - Drop `.md` or `.txt` files in a folder
+- **No preprocessing** - Files are read at request time
+- **No database** - Context goes directly to the LLM
+- **Free models** - Uses OpenRouter's free tier (Llama, Mimo, DeepSeek)
+
+Perfect for: documentation sites, GitHub repos, personal knowledge bases, and projects where simplicity beats complexity.
+
+### Key Features
+
+- **Multiple Free Models** - Choose from Llama 3.3, Mimo, DeepSeek R1, Devstral, GLM
+- **Temperature Control** - Adjust creativity (0 = precise, 2 = creative)
+- **Custom System Prompts** - Add your own AI personality and instructions
+- **Streaming Responses** - Real-time token-by-token output
+- **Markdown Rendering** - Full markdown with syntax highlighting
+- **Mermaid Diagrams** - Live diagram rendering in chat
+- **Code Blocks** - Syntax-highlighted with copy functionality
+- **Persistent Sessions** - Conversations stored in localStorage
+- **Export Chat** - Download conversations as markdown
+
+---
+
+Knowledge AI loads markdown files from a `content/` directory and uses them as context for AI responses. This approach provides accurate, domain-specific answers without the complexity of vector databases or embeddings.
+
+```mermaid
+flowchart LR
+    subgraph Client
+        A[Chat Interface]
+    end
+
+    subgraph Server
+        B[Next.js API]
+        C[Knowledge Loader]
+        D[OpenRouter API]
+    end
+
+    subgraph Knowledge
+        E[content/*.md]
+    end
+
+    A -->|User Message| B
+    B --> C
+    C -->|Read Files| E
+    C -->|Context + Message| D
+    D -->|Streaming Response| B
+    B -->|SSE Stream| A
 ```
 
-### 2. Backend setup
-```powershell
-cd backend
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-copy .env.example .env
-# Edit .env with your API keys
-```
+## Quick Start
 
-### 3. Frontend setup
-```powershell
-cd frontend
+### Prerequisites
+
+- Node.js 18+
+- OpenRouter API key ([get one free](https://openrouter.ai))
+
+### Installation
+
+```bash
+cd knowledge-assistance
 npm install
-copy .env.example .env
-# Edit .env if needed
+cp .env.example .env.local
 ```
 
-### 4. Database setup (Supabase)
-1. Create a project at https://supabase.com
-2. Go to Settings → API to get your keys
-3. Run the migrations in Supabase SQL Editor (see `backend/migrations/`)
+Edit `.env.local` with your API key:
 
-### 5. Run the application
-```powershell
-# Terminal 1 - Backend
-cd backend
-.\.venv\Scripts\Activate.ps1
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-
-# Terminal 2 - Frontend
-cd frontend
-npm run dev
+```env
+OPENROUTER_API_KEY=your_api_key_here
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
 ```
 
-Open http://localhost:5173 in your browser.
+### Running
 
-## Environment Variables
+```bash
+npm run dev       # Development
+npm run build     # Production build
+npm start         # Start production server
+```
 
-See `.env.example` for all required variables. Key variables:
+Access the application at `http://localhost:3000`
 
-| Variable | Description |
-|----------|-------------|
-| `GEMINI_API_KEY` | Your Google AI Studio API key |
-| `GEMINI_MODEL` | Model to use (default: `gemini-4-hydrogen`) |
-| `DATABASE_URL` | PostgreSQL connection string |
-| `SUPABASE_URL` | Supabase project URL |
-| `SUPABASE_ANON_KEY` | Supabase anonymous key |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service role key |
-| `JWT_SECRET` | Secret for JWT tokens |
+## Architecture
+
+```mermaid
+graph TB
+    subgraph Frontend
+        UI[React Chat UI]
+        MD[Markdown Renderer]
+        MM[Mermaid Component]
+        CB[Code Block Component]
+    end
+
+    subgraph API_Layer[API Layer]
+        STREAM[Stream Endpoint]
+        CHAT[Chat Endpoint]
+    end
+
+    subgraph Knowledge_System[Knowledge System]
+        LOADER[File Loader]
+        CONTENT[Content Files]
+    end
+
+    subgraph External
+        OR[OpenRouter API]
+    end
+
+    UI --> STREAM
+    STREAM --> LOADER
+    LOADER --> CONTENT
+    STREAM --> OR
+    OR --> UI
+    UI --> MD
+    MD --> MM
+    MD --> CB
+```
+
+## Knowledge System
+
+Add knowledge by placing markdown files in the `content/` directory:
+
+```
+content/
+  knowledge.md           # General domain knowledge
+  n8n-workflow-guide.md  # n8n workflow JSON reference
+  n8n-ai-nodes.md        # AI/LangChain node examples
+  n8n-patterns.md        # Common workflow patterns
+  mermaid-syntax.md      # Mermaid diagram reference
+```
+
+The AI reads all `.md` and `.txt` files at request time and uses them as context for responses.
+
+### Knowledge File Structure
+
+Each knowledge file should be focused on a specific topic:
+
+```markdown
+# Topic Title
+
+Brief overview of the topic.
+
+## Section 1
+
+Detailed information with examples.
+
+## Section 2
+
+Code examples in fenced blocks.
+```
 
 ## Project Structure
 
 ```
-aven/
-├── frontend/
-│   ├── src/
-│   │   ├── components/     # Reusable UI components
-│   │   ├── features/       # Feature-specific components
-│   │   ├── hooks/          # Custom React hooks
-│   │   ├── lib/            # Utilities and helpers
-│   │   ├── pages/          # Page components
-│   │   ├── services/       # API services
-│   │   ├── styles/         # Global styles
-│   │   └── types/          # TypeScript types
-│   ├── public/
-│   └── package.json
-│
-├── backend/
-│   ├── app/
-│   │   ├── api/            # API routes
-│   │   ├── core/           # Core configuration
-│   │   ├── models/         # Database models
-│   │   ├── providers/      # AI provider adapters
-│   │   ├── repositories/   # Data access layer
-│   │   ├── schemas/        # Pydantic schemas
-│   │   ├── services/       # Business logic
-│   │   └── main.py         # FastAPI app entry
-│   ├── tests/
-│   ├── requirements.txt
-│   └── migrations/
-│
-├── docs/
-│   ├── PROJECT_PLAN.md
-│   ├── ARCHITECTURE.md
-│   ├── TECH_DECISIONS.md
-│   ├── CHECKPOINT_LOG.md
-│   ├── API.md
-│   ├── TESTING.md
-│   └── DEPLOYMENT.md
-│
-├── .env.example
-├── .gitignore
-└── README.md
+knowledge-assistance/
+  app/
+    api/
+      chat/
+        route.ts          # Non-streaming endpoint
+        stream/
+          route.ts        # Streaming endpoint
+    layout.tsx
+    page.tsx
+    globals.css
+  components/
+    chat.tsx              # Main chat interface
+    mermaid.tsx           # Mermaid and code block rendering
+    ui/                   # Shadcn UI components
+  content/                # Knowledge files
+  lib/
+    utils.ts
 ```
 
-## Development
+## API Endpoints
 
-### Running tests
-```powershell
-# Backend tests
-cd backend
-pytest
+### POST /api/chat/stream
 
-# Frontend tests
-cd frontend
-npm test
+Streaming chat endpoint using Server-Sent Events.
+
+**Request:**
+
+```json
+{
+  "message": "User message",
+  "messages": [
+    { "role": "user", "content": "Previous message" },
+    { "role": "assistant", "content": "Previous response" }
+  ]
+}
 ```
 
-### Linting
-```powershell
-# Backend
-cd backend
-ruff check .
-ruff format .
+**Response:** SSE stream with chunked content
 
-# Frontend
-cd frontend
-npm run lint
-npm run format
+### POST /api/chat
+
+Non-streaming chat endpoint.
+
+**Request:** Same as streaming endpoint
+
+**Response:**
+
+```json
+{
+  "response": "Complete AI response"
+}
 ```
 
-## Free Tier Limitations
+## Configuration
 
-### Google Gemini API (Free Tier)
-- **Model**: `gemini-4-hydrogen` (or `gemini-3.8-flash`, `gemini-3.5-flash-lite`)
-- **Cost**: Free input/output tokens
-- **Rate limits**: 
-  - 15 RPM (requests per minute)
-  - 1,500 RPD (requests per day)
-  - 1M tokens per minute
-- **Context**: 1M tokens
-- **Data usage**: Content may be used to improve Google products
-- **No**: Context caching, Grounding with Google Search, Batched API
+### Model Selection
 
-### Supabase (Free Tier)
-- **Database**: 500 MB PostgreSQL
-- **Auth**: Unlimited users
-- **Bandwidth**: 2 GB/month
-- **Storage**: 1 GB file storage
+The default model can be changed in `app/api/chat/stream/route.ts`:
 
-## Documentation
+```typescript
+model: "xiaomi/mimo-v2-flash:free", // or any OpenRouter model
+```
 
-- [Project Plan](docs/PROJECT_PLAN.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Technical Decisions](docs/TECH_DECISIONS.md)
-- [Checkpoint Log](docs/CHECKPOINT_LOG.md)
-- [API Reference](docs/API.md)
-- [Testing](docs/TESTING.md)
-- [Deployment](docs/DEPLOYMENT.md)
+### Token Limits
 
-## Checkpoint Progress
+Adjust response length:
 
-- [x] **Checkpoint 0** - Project discovery and engineering plan
-- [ ] **Checkpoint 1** - Repository and application skeleton
-- [ ] **Checkpoint 2** - Visual design system and responsive interface
-- [ ] **Checkpoint 3** - First working AI integration
-- [ ] **Checkpoint 4** - Streaming chat
-- [ ] **Checkpoint 5** - Conversation context and message management
-- [ ] **Checkpoint 6** - Database and persistence
-- [ ] **Checkpoint 7** - Authentication and user isolation
-- [ ] **Checkpoint 8** - Chat experience refinement
-- [ ] **Checkpoint 9** - Reliability, security, and usage controls
-- [ ] **Checkpoint 10** - Testing and AI evaluation
-- [ ] **Checkpoint 11** - Retrieval and document capabilities
-- [ ] **Checkpoint 12** - Optional tools and advanced features
-- [ ] **Checkpoint 13** - Deployment and public beta readiness
+```typescript
+max_tokens: 4096,
+```
 
-## License
+## Data Flow
 
-MIT License - see LICENSE file for details.
+```mermaid
+sequenceDiagram
+    participant User
+    participant Chat UI
+    participant API Route
+    participant Knowledge Loader
+    participant OpenRouter
+
+    User->>Chat UI: Send message
+    Chat UI->>API Route: POST /api/chat/stream
+    API Route->>Knowledge Loader: getKnowledge()
+    Knowledge Loader->>Knowledge Loader: Read content/*.md
+    Knowledge Loader-->>API Route: Knowledge context
+    API Route->>OpenRouter: Stream request
+    loop Streaming
+        OpenRouter-->>API Route: Token chunk
+        API Route-->>Chat UI: SSE event
+        Chat UI-->>User: Render token
+    end
+```
