@@ -1142,6 +1142,28 @@ export function ChatInterface() {
                             {msg.metrics.tokensPerSecond} tok/s
                           </span>
                         )}
+                        {msg.verification && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded-full text-[9px] font-medium ${
+                              msg.verification.confidence === "high"
+                                ? "bg-emerald-500/10 text-emerald-500"
+                                : msg.verification.confidence === "medium"
+                                  ? "bg-amber-500/10 text-amber-500"
+                                  : "bg-rose-500/10 text-rose-500"
+                            }`}
+                            title={
+                              msg.verification.issues.length > 0
+                                ? msg.verification.issues.join("; ")
+                                : "Answer verification passed"
+                            }
+                          >
+                            {msg.verification.confidence === "high"
+                              ? "Verified"
+                              : msg.verification.confidence === "medium"
+                                ? "Unverified Source"
+                                : "Needs Review"}
+                          </span>
+                        )}
                       </div>
 
                       {/* Assistant Content */}
