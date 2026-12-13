@@ -1181,7 +1181,14 @@ export function ChatInterface() {
                       <div className="glass-card rounded-2xl px-4 py-3.5 text-sm leading-relaxed prose prose-slate dark:prose-invert prose-sm max-w-none overflow-x-auto prose-pre:bg-transparent prose-pre:p-0 prose-pre:border-0 break-words">
                         <ReactMarkdown
                           remarkPlugins={[remarkGfm]}
-                          components={{ code: CodeBlock as never }}
+                          components={{
+                            code: CodeBlock as never,
+                            table: ({ children }) => (
+                              <div className="overflow-x-auto my-3">
+                                <table>{children}</table>
+                              </div>
+                            ),
+                          }}
                         >
                           {msg.content}
                         </ReactMarkdown>
