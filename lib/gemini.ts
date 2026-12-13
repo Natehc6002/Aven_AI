@@ -152,11 +152,15 @@ export function mapGeminiError(error: unknown): MappedGeminiError {
     };
   }
 
+  const safeMessage = rawMessage
+    .replace(/([?&]key=)[^&\s]+/gi, "$1[REDACTED]")
+    .replace(/\bAQ\.[A-Za-z0-9._-]+/g, "[REDACTED]");
+
   return {
     status: statusFromErr && statusFromErr >= 400 ? statusFromErr : 500,
     message:
-      rawMessage && rawMessage !== "Unknown error"
-        ? `Gemini API error: ${rawMessage}`
+      safeMessage && safeMessage !== "Unknown error"
+        ? `Gemini API error: ${safeMessage}`
         : "Failed to generate a response from Gemini.",
     retryable: statusFromErr ? statusFromErr >= 500 : true,
   };

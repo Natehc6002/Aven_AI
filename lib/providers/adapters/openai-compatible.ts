@@ -18,6 +18,13 @@ export function parseRetryAfterMs(headerVal: string | null): number | undefined 
   return undefined;
 }
 
+export function sanitizeErrorText(text: string): string {
+  return text
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]")
+    .replace(/([?&]key=)[^&\s]+/gi, "$1[REDACTED]")
+    .replace(/\b(sk-or-v1-|gsk_|nvapi-|mstrl_|tvly-)[A-Za-z0-9._-]+/g, "[REDACTED]");
+}
+
 export function mapHttpProviderError(
   providerName: string,
   status: number,
