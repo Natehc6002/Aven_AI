@@ -324,6 +324,23 @@ export function ChatInterface() {
     voiceInput.setKeepAlive,
   ]);
 
+  const createNewChatRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    const handleGlobalKeys = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (settingsOpen) setSettingsOpen(false);
+        if (editingMessageId) setEditingMessageId(null);
+      }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "o") {
+        e.preventDefault();
+        createNewChatRef.current();
+      }
+    };
+    window.addEventListener("keydown", handleGlobalKeys);
+    return () => window.removeEventListener("keydown", handleGlobalKeys);
+  }, [settingsOpen, editingMessageId]);
+
   const currentModel = useMemo(
     () =>
       models.find((m) => m.id === preferences.selectedModel) ||
@@ -366,6 +383,8 @@ export function ChatInterface() {
     setErrorBanner(null);
     setSidebarOpen(false);
   };
+
+  createNewChatRef.current = createNewChat;
 
   const selectSession = (sessionId: string) => {
     if (sessionId === activeSessionId) return;
