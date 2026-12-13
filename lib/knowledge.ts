@@ -11,6 +11,7 @@ interface CachedKnowledge {
   files: CachedFile[];
   fullText: string;
   loadedAt: number;
+  dirMtimeMs: number;
 }
 
 const CACHE_TTL_MS = 60_000;
@@ -18,12 +19,19 @@ let cachedKnowledge: CachedKnowledge | null = null;
 
 async function loadKnowledgeFiles(): Promise<CachedKnowledge> {
   const now = Date.now();
-  if (cachedKnowledge && now - cachedKnowledge.loadedAt < CACHE_TTL_MS) {
-    return cachedKnowledge;
-  }
+  const contentDir = path.join(process.cwd(), "content");
 
   try {
-    const contentDir = path.join(process.cwd(), "content");
+    const stat = await fs.stat(contentDir);
+    const dirMtimeMs = stat.mtimeMs;
+    if (
+      cachedKnowledge &&
+      cachedKnowledge.dirMtimeMs === dirMtimeMs &&
+      now - cachedKnowledge.loadedAt < CACHE_TTL_MS
+    ) {
+      return cachedKnowledge;
+    }
+
     const entries = await fs.readdir(contentDir);
     const files: CachedFile[] = [];
     let fullText = "";
@@ -45,6 +53,7 @@ async function loadKnowledgeFiles(): Promise<CachedKnowledge> {
       files,
       fullText: fullText || "No knowledge files found.",
       loadedAt: now,
+      dirMtimeMs,
     };
     return cachedKnowledge;
   } catch (error) {
@@ -53,6 +62,7 @@ async function loadKnowledgeFiles(): Promise<CachedKnowledge> {
       files: [],
       fullText: "Knowledge base unavailable.",
       loadedAt: now,
+      dirMtimeMs: 0,
     };
   }
 }
