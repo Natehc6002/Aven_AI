@@ -62,6 +62,7 @@ export function ModelSelector({
 }: ModelSelectorProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [visionOnly, setVisionOnly] = useState(false);
 
   const currentModel = useMemo(
     () =>
@@ -76,6 +77,7 @@ export function ModelSelector({
     const q = search.trim().toLowerCase();
     const filtered = models.filter((m) => {
       if (freeMode && m.pricing === "paid") return false;
+      if (visionOnly && !m.capabilities.vision) return false;
       if (!q) return true;
       return (
         m.displayName.toLowerCase().includes(q) ||
@@ -96,7 +98,7 @@ export function ModelSelector({
       const bAvail = b[1].some((m) => m.available) ? 0 : 1;
       return aAvail - bAvail;
     });
-  }, [models, search, freeMode]);
+  }, [models, search, freeMode, visionOnly]);
 
   return (
     <div className="relative min-w-0">
@@ -178,6 +180,31 @@ export function ModelSelector({
                   placeholder="Search models or providers..."
                   className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                 />
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setVisionOnly(false)}
+                  className={`px-2 py-0.5 text-[10px] rounded-full font-medium ${
+                    !visionOnly
+                      ? "bg-indigo-600 text-white"
+                      : "bg-slate-100 dark:bg-slate-900 text-slate-500"
+                  }`}
+                >
+                  All Models
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVisionOnly(true)}
+                  className={`px-2 py-0.5 text-[10px] rounded-full font-medium inline-flex items-center gap-1 ${
+                    visionOnly
+                      ? "bg-sky-600 text-white"
+                      : "bg-slate-100 dark:bg-slate-900 text-slate-500"
+                  }`}
+                >
+                  <Eye className="h-2.5 w-2.5" /> Vision Only
+                </button>
               </div>
             </div>
 
