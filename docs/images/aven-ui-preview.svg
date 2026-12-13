@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 580" fill="none">
+  <defs>
+    <linearGradient id="uiBg" x1="0" y1="0" x2="1100" y2="580" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#070b14" />
+      <stop offset="100%" stop-color="#0b1120" />
+    </linearGradient>
+    <linearGradient id="uiAccent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="50%" stop-color="#6366f1" />
+      <stop offset="100%" stop-color="#a855f7" />
+    </linearGradient>
+  </defs>
+
+  <rect width="1100" height="580" rx="16" fill="url(#uiBg)" stroke="#1e293b" stroke-width="2" />
+
+  <!-- Sidebar -->
+  <rect x="0" y="0" width="240" height="580" rx="16" fill="#0b101d" />
+  <line x1="240" y1="0" x2="240" y2="580" stroke="#1e293b" stroke-width="1.5" />
+  <text x="24" y="38" font-family="Inter, sans-serif" font-size="16" font-weight="700" fill="url(#uiAccent)">AVEN AI</text>
+  <rect x="16" y="60" width="208" height="36" rx="10" fill="#4f46e5" fill-opacity="0.2" stroke="#6366f1" stroke-opacity="0.4" />
+  <text x="44" y="83" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#7dd3fc">+ New Chat</text>
+  <rect x="16" y="108" width="208" height="30" rx="8" fill="#0f172a" stroke="#1e293b" />
+  <text x="30" y="127" font-family="Inter, sans-serif" font-size="11" fill="#64748b">Search conversations... (Ctrl+K)</text>
+  <text x="20" y="166" font-family="Inter, sans-serif" font-size="10" font-weight="700" fill="#64748b">TODAY</text>
+  <rect x="16" y="176" width="208" height="34" rx="8" fill="#4f46e5" fill-opacity="0.18" stroke="#6366f1" stroke-opacity="0.3" />
+  <text x="28" y="198" font-family="Inter, sans-serif" font-size="12" fill="#f8fafc">Multi-Provider Architecture</text>
+  <text x="28" y="236" font-family="Inter, sans-serif" font-size="12" fill="#94a3b8">PDF RAG Summary</text>
+  <text x="28" y="268" font-family="Inter, sans-serif" font-size="12" fill="#94a3b8">Live Weather &amp; Crypto</text>
+
+  <!-- Header -->
+  <line x1="240" y1="54" x2="1100" y2="54" stroke="#1e293b" stroke-width="1.5" />
+  <rect x="260" y="13" width="142" height="28" rx="10" fill="#0f172a" stroke="#334155" />
+  <text x="278" y="31" font-family="Inter, sans-serif" font-size="12" font-weight="600" fill="#e2e8f0">✦ Auto Router ▾</text>
+  <rect x="920" y="14" width="92" height="26" rx="13" fill="#10b981" fill-opacity="0.12" stroke="#10b981" stroke-opacity="0.35" />
+  <text x="966" y="31" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#34d399">Free Mode</text>
+
+  <!-- User Message -->
+  <rect x="740" y="90" width="310" height="44" rx="16" fill="#4f46e5" />
+  <text x="760" y="117" font-family="Inter, sans-serif" font-size="13" fill="#ffffff">Compare Groq vs Gemini latency &amp; cost</text>
+
+  <!-- Assistant Attribution & Bubble -->
+  <text x="290" y="168" font-family="Inter, sans-serif" font-size="11" font-weight="700" fill="#e2e8f0">AVEN AI</text>
+  <rect x="348" y="154" width="170" height="20" rx="10" fill="#1e293b" />
+  <text x="358" y="168" font-family="Inter, sans-serif" font-size="10" fill="#cbd5e1">Qwen 3.8 27B · Groq</text>
+  <rect x="526" y="154" width="46" height="20" rx="10" fill="#4f46e5" fill-opacity="0.2" />
+  <text x="536" y="168" font-family="Inter, sans-serif" font-size="10" fill="#38bdf8">AUTO</text>
+  <rect x="580" y="154" width="56" height="20" rx="10" fill="#10b981" fill-opacity="0.15" />
+  <text x="590" y="168" font-family="Inter, sans-serif" font-size="10" fill="#34d399">Verified</text>
+  <text x="646" y="168" font-family="Inter, sans-serif" font-size="10" fill="#64748b">345ms TTFT · 58 tok/s</text>
+
+  <rect x="290" y="182" width="760" height="175" rx="16" fill="#0f172a" stroke="#1e293b" stroke-width="1.5" />
+  <text x="312" y="212" font-family="Inter, sans-serif" font-size="13" font-weight="600" fill="#f1f5f9">Here is a real-time comparison based on Free-Only Mode:</text>
+  <rect x="312" y="228" width="716" height="106" rx="8" fill="#070b14" stroke="#1e293b" />
+  <text x="330" y="252" font-family="Inter, sans-serif" font-size="12" font-weight="700" fill="#94a3b8">Provider          Model                   Avg TTFT      Best For</text>
+  <line x1="322" y1="264" x2="1018" y2="264" stroke="#1e293b" />
+  <text x="330" y="286" font-family="Inter, sans-serif" font-size="12" fill="#e2e8f0">Groq              Qwen 3.8 27B / 120B     ~350 ms       Voice, Chat, Coding, Math</text>
+  <text x="330" y="314" font-family="Inter, sans-serif" font-size="12" fill="#e2e8f0">Google Gemini     Gemini 3.5 Flash        ~1.8 s        Vision, 1M Context Docs</text>
+
+  <!-- Composer -->
+  <rect x="290" y="484" width="760" height="58" rx="16" fill="#0f172a" stroke="#334155" stroke-width="1.5" />
+  <text x="342" y="518" font-family="Inter, sans-serif" font-size="13" fill="#64748b">Message AVEN AI...</text>
+  <circle cx="964" cy="513" r="14" fill="#0ea5e9" fill-opacity="0.18" />
+  <text x="958" y="518" font-family="Inter, sans-serif" font-size="13" fill="#38bdf8">🎙</text>
+  <rect x="996" y="497" width="40" height="32" rx="10" fill="#4f46e5" />
+  <text x="1010" y="518" font-family="Inter, sans-serif" font-size="14" fill="#ffffff">➤</text>
+</svg>
